@@ -10,7 +10,7 @@ const TOOLS = [
     { color: "#e67e22", label: "Crack" },
     { color: "#3498db", label: "Chip" },
     { color: "#8e44ad", label: "Rust" },
-    { color: "#27ae60", label: "Other" },
+    { color: "#27ae60", label: "Paint Defect" },
 ];
 
 export class CarInspectionWidget extends Component {
@@ -23,11 +23,19 @@ export class CarInspectionWidget extends Component {
     setup() {
         this.TOOLS = TOOLS;
         this.canvasRef = useRef("canvas");
-        this.state = useState({ color: TOOLS[0].color, currentView: "top" });
+        this.state = useState({
+            color: TOOLS[0].color,
+            currentView: "top",
+            drawingMode: "freehand",
+            popover: null,   // { markerId, x, y } — screen coords for popover position
+        });
         this._isDrawing = false;
         this._lastPos = null;
         this._canvas = null;
         this._ctx = null;
+        // C-Step 3: in-memory marker list for the current view
+        this._markers = [];   // [{ id, view, x, y, x_pct, y_pct, type, color, code, note }]
+        this._nextMarkerId = 1;
 
         onMounted(() => {
             // Defer canvas init to stay outside OWL's render cycle
@@ -79,6 +87,124 @@ export class CarInspectionWidget extends Component {
         ctx.arc(cx, cy, innerR * 0.35, 0, Math.PI * 2);
         ctx.fillStyle = "#7f8c8d";
         ctx.fill();
+    }
+
+    // ── C-Step 3+4: Marker helpers ────────────────────────────────────────
+
+    /** Map damage label → single letter code (matching physical sheet) */
+    _damageCode(label) {
+        const MAP = { "Scratch": "S", "Crack": "C", "Chip": "X", "Rust": "R", "Paint Defect": "P" };
+        return MAP[label] || "?";
+    }
+
+    /** Place a new marker at canvas pixel (x, y) */
+    _placeMarker(x, y) {
+        if (!this._canvas) { return; }
+        const tool = TOOLS.find(t => t.color === this.state.color) || TOOLS[0];
+        const marker = {
+            id:    this._nextMarkerId++,
+            view:  this.state.currentView,
+            x, y,
+            x_pct: x / this._canvas.width,
+            y_pct: y / this._canvas.height,
+            type:  tool.label.toLowerCase().replace(" ", "_"),
+            color: tool.color,
+            code:  this._damageCode(tool.label),
+            note:  "",
+        };
+        this._markers.push(marker);
+        this._redrawAll();
+        this._saveData();
+        return marker;
+    }
+
+    /** Redraw car outline + all markers for the current view */
+    _redrawAll() {
+        this._drawCarOutline();
+        this._loadSavedFreehand();
+        this._drawMarkers();
+    }
+
+    /** Draw all markers for the current view as coloured circles with letter codes */
+    _drawMarkers() {
+        if (!this._ctx || !this._canvas) { return; }
+        const ctx = this._ctx;
+        const viewMarkers = this._markers.filter(m => m.view === this.state.currentView);
+        for (const m of viewMarkers) {
+            const px = m.x_pct * this._canvas.width;
+            const py = m.y_pct * this._canvas.height;
+            // outer circle
+            ctx.beginPath();
+            ctx.arc(px, py, 14, 0, Math.PI * 2);
+            ctx.fillStyle = m.color;
+            ctx.globalAlpha = 0.85;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            // letter code
+            ctx.font = "bold 11px sans-serif";
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(m.code, px, py);
+            // marker ID badge (top-right)
+            ctx.font = "9px sans-serif";
+            ctx.fillStyle = "#333";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillText(`#${m.id}`, px + 12, py - 8);
+        }
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+    }
+
+    // ── C-Step 5: Popover / marker editing ────────────────────────────────
+
+    /** Return the marker under canvas pixel (x, y), or null */
+    _hitMarker(x, y) {
+        if (!this._canvas) { return null; }
+        const view = this.state.currentView;
+        const HIT_R = 18;
+        return this._markers.find(m => {
+            if (m.view !== view) { return false; }
+            const px = m.x_pct * this._canvas.width;
+            const py = m.y_pct * this._canvas.height;
+            return Math.hypot(px - x, py - y) <= HIT_R;
+        }) || null;
+    }
+
+    _openPopover(marker, screenX, screenY) {
+        this.state.popover = { markerId: marker.id, x: screenX, y: screenY };
+    }
+
+    closePopover() {
+        this.state.popover = null;
+    }
+
+    deleteMarker(id) {
+        this._markers = this._markers.filter(m => m.id !== id);
+        this.state.popover = null;
+        this._redrawAll();
+        this._saveData();
+    }
+
+    updateMarkerNote(id, note) {
+        const m = this._markers.find(m => m.id === id);
+        if (m) { m.note = note; this._saveData(); }
+    }
+
+    updateMarkerType(id, label) {
+        const tool = TOOLS.find(t => t.label === label);
+        if (!tool) { return; }
+        const m = this._markers.find(m => m.id === id);
+        if (!m) { return; }
+        m.type  = label.toLowerCase().replace(" ", "_");
+        m.color = tool.color;
+        m.code  = this._damageCode(label);
+        this._redrawAll();
+        this._saveData();
     }
 
     // ── Phase B-Step 5: View dispatcher ───────────────────────────────────
@@ -583,16 +709,45 @@ export class CarInspectionWidget extends Component {
     }
 
     _loadSavedImage() {
+        this._loadSavedFreehand();
+        this._loadSavedMarkers();
+        this._drawMarkers();
+    }
+
+    /** Load only the freehand PNG layer (no markers) */
+    _loadSavedFreehand() {
         const val = this.props.record.data[this.props.name];
         if (!val) { return; }
-        // v1: { _v:1, top: { image }, ... }   v0 legacy: { image: "..." }
-        const src = val._v === 1
-            ? (val[this.state.currentView] && val[this.state.currentView].image)
-            : val.image;
+        // v2: { _v:2, images: { top: {image}, ... }, markers: [...] }
+        // v1: { _v:1, top: { image }, ... }
+        // v0: { image: "..." }
+        let src = null;
+        if (val._v === 2) {
+            src = val.images && val.images[this.state.currentView] && val.images[this.state.currentView].image;
+        } else if (val._v === 1) {
+            src = val[this.state.currentView] && val[this.state.currentView].image;
+        } else {
+            src = val.image;
+        }
         if (!src) { return; }
         const img = new Image();
-        img.onload = () => { try { this._ctx.drawImage(img, 0, 0); } catch (_) {} };
+        img.onload = () => {
+            try {
+                this._ctx.drawImage(img, 0, 0);
+                this._drawMarkers();
+            } catch (_) {}
+        };
         img.src = src;
+    }
+
+    /** Load markers from saved JSON into _markers array */
+    _loadSavedMarkers() {
+        this._markers = [];
+        this._nextMarkerId = 1;
+        const val = this.props.record.data[this.props.name];
+        if (!val || val._v !== 2 || !Array.isArray(val.markers)) { return; }
+        this._markers = val.markers.map(m => ({ ...m }));
+        this._nextMarkerId = this._markers.reduce((max, m) => Math.max(max, m.id + 1), 1);
     }
 
     _saveData() {
@@ -600,11 +755,27 @@ export class CarInspectionWidget extends Component {
         try {
             const image = this._canvas.toDataURL("image/png");
             const existing = this.props.record.data[this.props.name] || {};
+            // Build v2 images map from existing + current view
+            const prevImages = (existing._v === 2 && existing.images) ? existing.images
+                             : (existing._v === 1) ? Object.fromEntries(
+                                   ["top","front","rear","left","right"]
+                                       .filter(k => existing[k])
+                                       .map(k => [k, existing[k]])
+                               )
+                             : (existing.image ? { top: { image: existing.image } } : {});
+            const images = {
+                ...prevImages,
+                [this.state.currentView]: { image },
+            };
             this.props.record.update({
                 [this.props.name]: {
-                    ...existing,
-                    _v: 1,
-                    [this.state.currentView]: { image },
+                    _v: 2,
+                    images,
+                    markers: this._markers.map(m => ({
+                        id: m.id, view: m.view,
+                        x_pct: m.x_pct, y_pct: m.y_pct,
+                        type: m.type, color: m.color, code: m.code, note: m.note,
+                    })),
                 },
             });
         } catch (e) {
@@ -624,6 +795,21 @@ export class CarInspectionWidget extends Component {
 
     onMouseDown(ev) {
         if (this.props.readonly || !this._ctx) { return; }
+        if (this.state.drawingMode === "marker") {
+            const p = this._pos(ev);
+            const hit = this._hitMarker(p.x, p.y);
+            if (hit) {
+                // Open popover on existing marker
+                const rect = this._canvas.getBoundingClientRect();
+                this._openPopover(hit, ev.clientX - rect.left, ev.clientY - rect.top);
+            } else {
+                // Place new marker
+                this.state.popover = null;
+                this._placeMarker(p.x, p.y);
+            }
+            return;
+        }
+        this.state.popover = null;
         this._isDrawing = true;
         this._lastPos = this._pos(ev);
     }
@@ -653,10 +839,15 @@ export class CarInspectionWidget extends Component {
         this.state.color = color;
     }
 
+    setDrawingMode(mode) {
+        this.state.drawingMode = mode;
+    }
+
     switchView(view) {
         if (this.props.readonly || view === this.state.currentView) { return; }
         this._saveData();
         this.state.currentView = view;
+        this.state.popover = null;
         setTimeout(() => {
             try {
                 this._drawCarOutline();

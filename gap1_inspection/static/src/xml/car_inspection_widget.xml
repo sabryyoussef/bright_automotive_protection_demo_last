@@ -15,6 +15,23 @@
                 </t>
             </div>
 
+            <!-- Mode toggle (C-Step 2) -->
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="fw-semibold me-1">Mode:</span>
+                <button
+                    t-att-class="'btn btn-sm ' + (state.drawingMode === 'freehand' ? 'btn-secondary' : 'btn-outline-secondary')"
+                    t-on-click="() => this.setDrawingMode('freehand')"
+                    title="Freehand draw">
+                    ✏️ Draw
+                </button>
+                <button
+                    t-att-class="'btn btn-sm ' + (state.drawingMode === 'marker' ? 'btn-warning' : 'btn-outline-warning')"
+                    t-on-click="() => this.setDrawingMode('marker')"
+                    title="Click to place a damage pin">
+                    📍 Pin
+                </button>
+            </div>
+
             <!-- Toolbar -->
             <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
                 <span class="fw-semibold me-1">Mark damage:</span>
@@ -31,17 +48,59 @@
                 </button>
             </div>
 
-            <!-- Canvas -->
-            <canvas
-                t-ref="canvas"
-                width="700"
-                height="400"
-                style="border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:crosshair; box-shadow:0 2px 6px rgba(0,0,0,0.08);"
-                t-on-mousedown="onMouseDown"
-                t-on-mousemove="onMouseMove"
-                t-on-mouseup="onMouseUp"
-                t-on-mouseleave="onMouseUp"
-            />
+            <!-- Canvas wrapper (relative for popover positioning) -->
+            <div style="position:relative; display:inline-block; max-width:100%;">
+                <canvas
+                    t-ref="canvas"
+                    width="700"
+                    height="400"
+                    style="border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:crosshair; box-shadow:0 2px 6px rgba(0,0,0,0.08);"
+                    t-on-mousedown="onMouseDown"
+                    t-on-mousemove="onMouseMove"
+                    t-on-mouseup="onMouseUp"
+                    t-on-mouseleave="onMouseUp"
+                />
+
+                <!-- C-Step 5: Marker popover -->
+                <t t-if="state.popover">
+                    <t t-set="pm" t-value="_markers.find(m => m.id === state.popover.markerId)"/>
+                    <t t-if="pm">
+                        <div class="card shadow"
+                             style="position:absolute; z-index:100; min-width:200px; font-size:12px;"
+                             t-att-style="'position:absolute; z-index:100; min-width:200px; font-size:12px; left:' + (state.popover.x + 16) + 'px; top:' + (state.popover.y - 10) + 'px;'">
+                            <div class="card-body p-2">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong>Marker #<t t-esc="pm.id"/></strong>
+                                    <button class="btn-close btn-sm" t-on-click="closePopover"/>
+                                </div>
+                                <div class="mb-1">
+                                    <label class="form-label mb-0" style="font-size:11px;">Type</label>
+                                    <select class="form-select form-select-sm"
+                                            t-on-change="(ev) => this.updateMarkerType(pm.id, ev.target.value)">
+                                        <t t-foreach="TOOLS" t-as="tool" t-key="tool.label">
+                                            <option t-att-value="tool.label"
+                                                    t-att-selected="tool.label.toLowerCase().replace(' ','_') === pm.type">
+                                                <t t-esc="tool.label"/>
+                                            </option>
+                                        </t>
+                                    </select>
+                                </div>
+                                <div class="mb-1">
+                                    <label class="form-label mb-0" style="font-size:11px;">Note</label>
+                                    <input type="text" class="form-control form-control-sm"
+                                           t-att-value="pm.note"
+                                           placeholder="Description..."
+                                           t-on-change="(ev) => this.updateMarkerNote(pm.id, ev.target.value)"/>
+                                </div>
+                                <button class="btn btn-danger btn-sm w-100"
+                                        t-on-click="() => this.deleteMarker(pm.id)">
+                                    🗑 Delete marker
+                                </button>
+                            </div>
+                        </div>
+                    </t>
+                </t>
+            </div>
 
             <!-- Legend -->
             <div class="d-flex flex-wrap gap-3 mt-1" style="font-size:11px; color:#6c757d;">

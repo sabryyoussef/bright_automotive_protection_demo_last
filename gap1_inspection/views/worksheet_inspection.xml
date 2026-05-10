@@ -19,6 +19,9 @@
                             colspan="2"
                         />
                     </group>
+                    <group string="Damage Summary">
+                        <field name="x_damage_summary" readonly="1"/>
+                    </group>
                 </page>
             </xpath>
         </field>
