@@ -54,7 +54,7 @@
                     t-ref="canvas"
                     width="700"
                     height="400"
-                    style="border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:crosshair; box-shadow:0 2px 6px rgba(0,0,0,0.08);"
+                    style="border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:crosshair; box-shadow:0 2px 6px rgba(0,0,0,0.08); touch-action:none;"
                     t-on-mousedown="onMouseDown"
                     t-on-mousemove="onMouseMove"
                     t-on-mouseup="onMouseUp"

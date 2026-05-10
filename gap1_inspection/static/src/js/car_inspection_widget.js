@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useRef, useState, onMounted } from "@odoo/owl";
+import { Component, useRef, useState, onMounted, onWillUnmount } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
 
@@ -12,6 +12,12 @@ const TOOLS = [
     { color: "#8e44ad", label: "Rust" },
     { color: "#27ae60", label: "Paint Defect" },
 ];
+
+// Phase D-Step 3: logical drawing space (CSS px). Backing store scales with
+// devicePixelRatio so retina displays render sharp; ctx transform maps the
+// logical 700×400 grid to backing pixels so existing drawing code is unchanged.
+const LOGICAL_W = 700;
+const LOGICAL_H = 400;
 
 export class CarInspectionWidget extends Component {
     static template = "gap1_inspection.CarInspectionWidget";
@@ -36,6 +42,15 @@ export class CarInspectionWidget extends Component {
         // C-Step 3: in-memory marker list for the current view
         this._markers = [];   // [{ id, view, x, y, x_pct, y_pct, type, color, code, note }]
         this._nextMarkerId = 1;
+        this._touchListenersBound = false;
+        this._touchListenerOptions = { passive: false };
+        this._boundTouchStart = this.onTouchStart.bind(this);
+        this._boundTouchMove = this.onTouchMove.bind(this);
+        this._boundTouchEnd = this.onTouchEnd.bind(this);
+        this._resizeObserver = null;
+        this._resizeRafId = 0;
+        this._lastCssW = 0;
+        this._lastDpr = 0;
 
         onMounted(() => {
             // Defer canvas init to stay outside OWL's render cycle
@@ -44,12 +59,27 @@ export class CarInspectionWidget extends Component {
                     this._canvas = this.canvasRef.el;
                     if (!this._canvas) { return; }
                     this._ctx = this._canvas.getContext("2d");
+                    this._bindTouchListeners();
+                    this._applyCanvasSize();
+                    this._observeResize();
                     this._drawCarOutline();
                     this._loadSavedImage();
                 } catch (e) {
                     console.error("[CarInspectionWidget] canvas init error:", e);
                 }
             }, 0);
+        });
+
+        onWillUnmount(() => {
+            this._unbindTouchListeners();
+            if (this._resizeObserver) {
+                this._resizeObserver.disconnect();
+                this._resizeObserver = null;
+            }
+            if (this._resizeRafId) {
+                cancelAnimationFrame(this._resizeRafId);
+                this._resizeRafId = 0;
+            }
         });
     }
 
@@ -105,8 +135,8 @@ export class CarInspectionWidget extends Component {
             id:    this._nextMarkerId++,
             view:  this.state.currentView,
             x, y,
-            x_pct: x / this._canvas.width,
-            y_pct: y / this._canvas.height,
+            x_pct: x / LOGICAL_W,
+            y_pct: y / LOGICAL_H,
             type:  tool.label.toLowerCase().replace(" ", "_"),
             color: tool.color,
             code:  this._damageCode(tool.label),
@@ -131,8 +161,8 @@ export class CarInspectionWidget extends Component {
         const ctx = this._ctx;
         const viewMarkers = this._markers.filter(m => m.view === this.state.currentView);
         for (const m of viewMarkers) {
-            const px = m.x_pct * this._canvas.width;
-            const py = m.y_pct * this._canvas.height;
+            const px = m.x_pct * LOGICAL_W;
+            const py = m.y_pct * LOGICAL_H;
             // outer circle
             ctx.beginPath();
             ctx.arc(px, py, 14, 0, Math.PI * 2);
@@ -169,8 +199,8 @@ export class CarInspectionWidget extends Component {
         const HIT_R = 18;
         return this._markers.find(m => {
             if (m.view !== view) { return false; }
-            const px = m.x_pct * this._canvas.width;
-            const py = m.y_pct * this._canvas.height;
+            const px = m.x_pct * LOGICAL_W;
+            const py = m.y_pct * LOGICAL_H;
             return Math.hypot(px - x, py - y) <= HIT_R;
         }) || null;
     }
@@ -222,8 +252,8 @@ export class CarInspectionWidget extends Component {
 
     _drawTopView() {
         const ctx = this._ctx;
-        const W = this._canvas.width;   // 700
-        const H = this._canvas.height;  // 400
+        const W = LOGICAL_W;   // 700
+        const H = LOGICAL_H;  // 400
         const cx = W / 2;
         const cy = H / 2;
 
@@ -466,8 +496,8 @@ export class CarInspectionWidget extends Component {
 
     _drawFrontView() {
         const ctx = this._ctx;
-        const W = this._canvas.width;
-        const H = this._canvas.height;
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
         ctx.clearRect(0, 0, W, H);
 
         // grid
@@ -540,8 +570,8 @@ export class CarInspectionWidget extends Component {
 
     _drawRearView() {
         const ctx = this._ctx;
-        const W = this._canvas.width;
-        const H = this._canvas.height;
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
         ctx.clearRect(0, 0, W, H);
 
         ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 0.5;
@@ -607,8 +637,8 @@ export class CarInspectionWidget extends Component {
 
     _drawSideView(side) {
         const ctx = this._ctx;
-        const W = this._canvas.width;
-        const H = this._canvas.height;
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
         ctx.clearRect(0, 0, W, H);
 
         ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 0.5;
@@ -733,7 +763,10 @@ export class CarInspectionWidget extends Component {
         const img = new Image();
         img.onload = () => {
             try {
-                this._ctx.drawImage(img, 0, 0);
+                // Explicit logical size — works for any source pixel size
+                // (700×400 from old saves, or DPR-scaled images if produced
+                // by other clients). Stays sharp through the ctx transform.
+                this._ctx.drawImage(img, 0, 0, LOGICAL_W, LOGICAL_H);
                 this._drawMarkers();
             } catch (_) {}
         };
@@ -753,7 +786,14 @@ export class CarInspectionWidget extends Component {
     _saveData() {
         if (this.props.readonly || !this._canvas) { return; }
         try {
-            const image = this._canvas.toDataURL("image/png");
+            // Snapshot at logical resolution so saved PNGs stay 700×400
+            // regardless of DPR or display size — keeps file size and
+            // v0/v1/v2 backward-compat invariant.
+            const tmp = document.createElement("canvas");
+            tmp.width = LOGICAL_W;
+            tmp.height = LOGICAL_H;
+            tmp.getContext("2d").drawImage(this._canvas, 0, 0, LOGICAL_W, LOGICAL_H);
+            const image = tmp.toDataURL("image/png");
             const existing = this.props.record.data[this.props.name] || {};
             // Build v2 images map from existing + current view
             const prevImages = (existing._v === 2 && existing.images) ? existing.images
@@ -786,9 +826,95 @@ export class CarInspectionWidget extends Component {
     _pos(ev) {
         const r = this._canvas.getBoundingClientRect();
         return {
-            x: (ev.clientX - r.left) * (this._canvas.width  / r.width),
-            y: (ev.clientY - r.top)  * (this._canvas.height / r.height),
+            x: (ev.clientX - r.left) * (LOGICAL_W  / r.width),
+            y: (ev.clientY - r.top)  * (LOGICAL_H / r.height),
         };
+    }
+
+    // ── Phase D-Step 1: Touch → Mouse normaliser ──────────────────────────
+    // Touch events expose coordinates on touches[0] / changedTouches[0].
+    // Existing mouse handlers only read clientX/clientY, so a thin POJO is
+    // sufficient — no duplication of drawing logic.
+    _normalizeTouchEvent(ev) {
+        const t = (ev.touches && ev.touches[0])
+               || (ev.changedTouches && ev.changedTouches[0]);
+        if (!t) { return null; }
+        return { clientX: t.clientX, clientY: t.clientY };
+    }
+
+    _bindTouchListeners() {
+        if (!this._canvas || this._touchListenersBound) { return; }
+        this._canvas.addEventListener("touchstart", this._boundTouchStart, this._touchListenerOptions);
+        this._canvas.addEventListener("touchmove", this._boundTouchMove, this._touchListenerOptions);
+        this._canvas.addEventListener("touchend", this._boundTouchEnd, this._touchListenerOptions);
+        this._canvas.addEventListener("touchcancel", this._boundTouchEnd, this._touchListenerOptions);
+        this._touchListenersBound = true;
+    }
+
+    _unbindTouchListeners() {
+        if (!this._canvas || !this._touchListenersBound) { return; }
+        this._canvas.removeEventListener("touchstart", this._boundTouchStart, this._touchListenerOptions);
+        this._canvas.removeEventListener("touchmove", this._boundTouchMove, this._touchListenerOptions);
+        this._canvas.removeEventListener("touchend", this._boundTouchEnd, this._touchListenerOptions);
+        this._canvas.removeEventListener("touchcancel", this._boundTouchEnd, this._touchListenerOptions);
+        this._touchListenersBound = false;
+    }
+
+    // ── Phase D-Step 3: Responsive canvas (ResizeObserver + DPR) ──────────
+    // Keeps a fixed logical drawing space (LOGICAL_W × LOGICAL_H). The CSS
+    // box scales with the wrapper width up to LOGICAL_W; the backing store is
+    // multiplied by devicePixelRatio so retina renders sharp; the 2D context
+    // transform maps logical coords → backing pixels so existing drawing code
+    // is unchanged. Returns true if dimensions actually changed.
+    _applyCanvasSize() {
+        if (!this._canvas || !this._ctx) { return false; }
+        const wrapper = this._canvas.parentElement;
+        if (!wrapper) { return false; }
+        const dpr = window.devicePixelRatio || 1;
+        const containerW = wrapper.clientWidth || 0;
+        // Hidden tab / detached layout: fall back to logical full size; the
+        // ResizeObserver will re-fire when the tab becomes visible.
+        const cssW = containerW > 0
+            ? Math.max(50, Math.min(LOGICAL_W, containerW))
+            : LOGICAL_W;
+        const cssH = Math.round(cssW * (LOGICAL_H / LOGICAL_W));
+        if (cssW === this._lastCssW && Math.abs(dpr - this._lastDpr) < 0.01) {
+            return false;
+        }
+        this._canvas.style.width = cssW + "px";
+        this._canvas.style.height = cssH + "px";
+        const bw = Math.max(1, Math.round(cssW * dpr));
+        const bh = Math.max(1, Math.round(cssH * dpr));
+        // Only assign when changed — assigning resets the canvas state.
+        if (this._canvas.width !== bw)  { this._canvas.width  = bw; }
+        if (this._canvas.height !== bh) { this._canvas.height = bh; }
+        // Re-apply transform after every (re)size — assigning width/height
+        // clears all 2D-context state including transforms.
+        this._ctx.setTransform(bw / LOGICAL_W, 0, 0, bh / LOGICAL_H, 0, 0);
+        this._lastCssW = cssW;
+        this._lastDpr = dpr;
+        return true;
+    }
+
+    _observeResize() {
+        if (typeof ResizeObserver === "undefined") { return; }  // graceful fallback
+        const wrapper = this._canvas && this._canvas.parentElement;
+        if (!wrapper) { return; }
+        this._resizeObserver = new ResizeObserver(() => {
+            // Coalesce bursts of resize events into one redraw per frame.
+            if (this._resizeRafId) { cancelAnimationFrame(this._resizeRafId); }
+            this._resizeRafId = requestAnimationFrame(() => {
+                this._resizeRafId = 0;
+                try {
+                    if (this._applyCanvasSize()) {
+                        this._redrawAll();
+                    }
+                } catch (e) {
+                    console.error("[CarInspectionWidget] resize error:", e);
+                }
+            });
+        });
+        this._resizeObserver.observe(wrapper);
     }
 
     // ── Handlers ───────────────────────────────────────────────────────────
@@ -833,6 +959,32 @@ export class CarInspectionWidget extends Component {
         this._isDrawing = false;
         this._lastPos = null;
         this._saveData();
+    }
+
+    // ── Phase D-Step 1: Touch proxies ──────────────────────────────────────
+    // These do NOT duplicate drawing logic — they normalise the event and
+    // forward to the existing mouse handlers. preventDefault() is called only
+    // when our handler is actively engaged (freehand drawing or marker tap)
+    // so that page scroll/pinch-zoom outside the canvas remains untouched.
+
+    onTouchStart(ev) {
+        if (this.props.readonly || !this._ctx) { return; }
+        const t = this._normalizeTouchEvent(ev);
+        if (!t) { return; }
+        if (typeof ev.preventDefault === "function") { ev.preventDefault(); }
+        this.onMouseDown(t);
+    }
+
+    onTouchMove(ev) {
+        if (!this._isDrawing) { return; }
+        const t = this._normalizeTouchEvent(ev);
+        if (!t) { return; }
+        if (typeof ev.preventDefault === "function") { ev.preventDefault(); }
+        this.onMouseMove(t);
+    }
+
+    onTouchEnd() {
+        this.onMouseUp();
     }
 
     setColor(color) {

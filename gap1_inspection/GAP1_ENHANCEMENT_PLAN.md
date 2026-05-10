@@ -57,7 +57,7 @@ The physical sheet used by the business contains the following sections. This is
 | R | Rust |
 | — | Paint Defect |
 
-> ⚠️ Our current widget uses "Other" instead of "Paint Defect". This should be renamed.
+> ✅ Fixed — widget now uses "Paint Defect" (Quick Fix 1 completed 2026-05-10).
 
 ### Pre-wash / Post-wash damage table
 The sheet has two side-by-side tables (Arabic / English bilingual):
@@ -80,10 +80,10 @@ This is the **physical equivalent** of our Phase C (structured markers) + Phase 
 |---|---|---|---|
 | 5-view car diagrams | ✅ | ✅ Done (Phase B) | None |
 | Scratch, Crack, Chip, Rust | ✅ | ✅ Done | None |
-| Paint Defect damage type | ✅ (— code) | ⚠️ "Other" only | Rename "Other" → "Paint Defect" |
+| Paint Defect damage type | ✅ (— code) | ✅ Done (Quick Fix 1) | None |
 | Pre-wash damage record | ✅ | ❌ Phase E | Before mode |
 | Post-wash damage record | ✅ | ❌ Phase E | After mode |
-| Structured KEY + Description table | ✅ (handwritten) | ❌ Phase C | Click-to-place markers + notes |
+| Structured KEY + Description table | ✅ (handwritten) | ✅ Done (Phase C) | None |
 | Job No. / Car info header | ✅ | ❌ Low priority | Already on task/job card |
 | Inspector signature | ✅ | ❌ Low priority | Can use Odoo chatter/sign |
 | PDF printout | ✅ (it IS a paper form) | ❌ Phase F | QWeb report |
@@ -96,7 +96,7 @@ This is the **physical equivalent** of our Phase C (structured markers) + Phase 
 |---|---|---|
 | Mark damage on car diagram | ✅ Done | Freehand drawing on canvas |
 | Damage types: Scratch, Crack, Chip, Rust | ✅ Done | Color-coded toolbar |
-| Paint Defect damage type | ⚠️ Partial | Currently labelled "Other" — rename pending |
+| Paint Defect damage type | ✅ Done | Quick Fix 1 completed |
 | Auto-save to task JSON field | ✅ Done | Saves as PNG data-URL in `x_inspection_data` |
 | Visible on Field Service job card | ✅ Done | "Car Inspection" tab on task form |
 | Readonly in posted/done tasks | ✅ Done | `props.readonly` respected |
@@ -105,29 +105,26 @@ This is the **physical equivalent** of our Phase C (structured markers) + Phase 
 | Multi-view (Top / Front / Rear / Left / Right) | ✅ Done | Phase B — 5 switchable tabs, independent save |
 | Pre-wash damage recording | ❌ Phase E | "Before" mode |
 | Post-wash damage recording | ❌ Phase E | "After" mode |
-| Structured damage markers (click-to-place) | ❌ Phase C | Freehand only, no structured data |
-| KEY + Description damage table | ❌ Phase C | No structured records yet |
+| Structured damage markers (click-to-place) | ✅ Done | Phase C — pin mode with editable type/note/delete popover |
+| KEY + Description damage table | ✅ Done | Phase C — markers persist as structured records (S/C/X/R/P codes) |
 | Touch / tablet support | ❌ Phase D | Mouse events only |
 | PDF damage report (bilingual) | ❌ Phase F | Not yet built |
 | Inspector signature capture | ❌ Low | Can use Odoo's native sign/chatter |
 
-**Current conclusion:** Gap 1 is functional for demo and basic use. For full parity with the physical sheet → Phase C + Phase E + Phase F required.
+**Current conclusion:** Gap 1 is feature-complete for the digital inspection workflow (Phases A + B + C delivered). Remaining work for full parity with the physical sheet → Phase D (touch), Phase E (Pre/Post-Wash), and Phase F (bilingual PDF).
 
 ---
 
 ## Immediate Quick Fix (before Phase C)
 
-### Quick Fix 1 — Rename "Other" → "Paint Defect"
+### Quick Fix 1 — Rename "Other" → "Paint Defect" ✅ COMPLETED
 
+**Delivered:** 2026-05-10  
 **File:** `car_inspection_widget.js` — TOOLS constant only  
-**Risk:** 🟢 Zero — label change only, color unchanged  
-**Effort:** 2 minutes
+**Risk:** 🟢 Zero — label change only, color unchanged
 
 ```javascript
-// BEFORE
-{ color: "#27ae60", label: "Other" },
-
-// AFTER
+// DONE — TOOLS[4]
 { color: "#27ae60", label: "Paint Defect" },
 ```
 
@@ -140,14 +137,19 @@ This is the **physical equivalent** of our Phase C (structured markers) + Phase 
 ```
 OWL Component created
   └── setup()
-        ├── this.TOOLS = TOOLS              ← module-level constant (safe, never reactive)
-        ├── this.state = useState({color, currentView: "top"})
-        └── onMounted → setTimeout(0)       ← deferred to stay outside OWL render cycle
-              ├── _drawCarOutline()         ← dispatcher → calls view-specific method
-              └── _loadSavedImage()         ← reads props.record.data, handles v0 + v1
+        ├── this.TOOLS = TOOLS                       ← module-level constant (safe, never reactive)
+        ├── this.state = useState({color, currentView, drawingMode, popover})
+        ├── this._markers = []                       ← in-memory marker list (Phase C)
+        └── onMounted → setTimeout(0)                ← deferred to stay outside OWL render cycle
+              ├── _drawCarOutline()                  ← dispatcher → calls view-specific method
+              └── _loadSavedImage()                  ← _loadSavedFreehand + _loadSavedMarkers + _drawMarkers
 
-User draws → onMouseDown / onMouseMove / onMouseUp
-  └── _saveData() → props.record.update({ x_inspection_data: { _v:1, [view]: {image} } })
+User draws (freehand mode) → onMouseDown / onMouseMove / onMouseUp
+  └── _saveData() → props.record.update({ x_inspection_data: v2 })
+
+User clicks (pin mode) → onMouseDown
+  ├── _hitMarker → if found, _openPopover
+  └── else _placeMarker → _redrawAll → _saveData
 
 User clicks tab → switchView(view)
   └── _saveData() → state.currentView = view → setTimeout → _drawCarOutline + _loadSavedImage
@@ -158,8 +160,8 @@ User clicks tab → switchView(view)
 | Version | Format | When written |
 |---|---|---|
 | v0 (legacy) | `{ "image": "data:..." }` | Old records — read-only compat |
-| v1 (current) | `{ "_v": 1, "top": { "image": "..." }, "front": {...}, ... }` | Phase B — current |
-| v2 (Phase C) | `{ "_v": 2, "markers": [...], "images": { "top": "...", ... } }` | Phase C — planned |
+| v1 (legacy) | `{ "_v": 1, "top": { "image": "..." }, "front": {...}, ... }` | Phase B — read-only compat |
+| v2 (current) | `{ "_v": 2, "images": { "top": { "image": "..." }, ... }, "markers": [...] }` | Phase C ✅ — current write format |
 
 ### Known OWL Rules (hard-learned)
 
@@ -180,8 +182,8 @@ User clicks tab → switchView(view)
 | `state` only held `color` | ✅ `currentView` added in B-Step 1 | 🟢 Resolved |
 | `_loadSavedImage()` assumed `val.image` | ✅ Now handles v0 + v1 with null-path safety | 🟢 Resolved |
 | No `onWillUnmount` | Canvas not cleaned up on tab change | 🟡 Medium |
-| "Other" label doesn't match physical sheet | Should be "Paint Defect" | 🟡 Medium — Quick Fix 1 |
-| No structured damage data | Freehand only — can't generate report | 🔴 High — Phase C |
+| "Other" label doesn't match physical sheet | ✅ Fixed — now "Paint Defect" | 🟢 Resolved — Quick Fix 1 |
+| No structured damage data | ✅ Fixed — pin mode + JSON v2 markers + computed `x_damage_summary` | 🟢 Resolved — Phase C |
 | No Before/After separation | Pre/Post wash not distinguishable | 🔴 High — Phase E |
 | Asset cache in browser | JS/XML changes require hard-refresh | 🟢 Low |
 
@@ -238,45 +240,57 @@ User clicks tab → switchView(view)
 
 ---
 
-## Phase C — Structured Damage Markers
+## Phase C — Structured Damage Markers ✅ COMPLETED
 
-**Goal:** Replace/augment freehand drawing with click-to-place damage pins storing structured data — directly replacing the handwritten KEY+DESCRIPTION table on the physical sheet.  
-**Estimated effort:** 1 week  
-**Prerequisite:** Phase B complete ✅ + client confirms structured reporting is required
+**Delivered:** 2026-05-10  
+**Status:** Live in production database `bright_dev`
 
 ### Business value
 Replaces the manual "KEY | DESCRIPTION" columns on the physical inspection sheet with structured digital records that can be searched, counted, and reported.
 
-### JSON schema (v2)
+### What was built
+- Mode toggle in toolbar: ✏️ **Draw** (freehand) / 📍 **Pin** (click-to-place markers)
+- Click empty canvas in Pin mode → places coloured marker with letter code (S/C/X/R/P) and `#id` badge
+- Click existing marker → opens popover with: type select, note input, delete button
+- Markers stored as `{ id, view, x_pct, y_pct, type, color, code, note }` — device-independent positions
+- JSON schema upgraded to **v2** (current): `{ _v:2, images: {top:{image},...}, markers: [...] }`
+- Backward compatibility preserved: v0 `{image}` and v1 `{_v:1, top:{image},...}` still load correctly
+- Python `x_damage_summary` computed field on `project.task` aggregates markers per type (e.g. `S×2  C×1  P×3`), `store=True` so it can be searched/filtered/grouped in views
+
+### JSON schema (v2 — current)
 
 ```json
 {
   "_v": 2,
   "markers": [
-    { "id": 1, "view": "top",   "x_pct": 0.45, "y_pct": 0.22, "type": "scratch",      "note": "deep scratch driver door", "ts": 1715000000 },
-    { "id": 2, "view": "front", "x_pct": 0.60, "y_pct": 0.80, "type": "paint_defect", "note": "oxidation on bumper",      "ts": 1715000001 }
+    { "id": 1, "view": "top",   "x_pct": 0.45, "y_pct": 0.22, "type": "scratch",      "color": "#e74c3c", "code": "S", "note": "deep scratch driver door" },
+    { "id": 2, "view": "front", "x_pct": 0.60, "y_pct": 0.80, "type": "paint_defect", "color": "#27ae60", "code": "P", "note": "oxidation on bumper" }
   ],
   "images": {
-    "top":   "data:image/png;base64,...",
-    "front": "data:image/png;base64,..."
+    "top":   { "image": "data:image/png;base64,..." },
+    "front": { "image": "data:image/png;base64,..." }
   }
 }
 ```
 
 - `x_pct` / `y_pct` = position as % of canvas → device-independent
 - `type` values: `scratch`, `crack`, `chip`, `rust`, `paint_defect`
-- Clicking an existing marker opens a popover: change type, add note, delete
 
-### Micro-steps
+### Micro-steps delivered
 
-- C-Step 1: Add `drawingMode` to state (`"freehand"` / `"marker"`) — default freehand
-- C-Step 2: Add mode toggle button to toolbar ("Draw" / "Pin")
-- C-Step 3: Implement click-to-place marker logic
-- C-Step 4: Render markers on canvas (coloured circles with letter codes S/C/X/R/P)
-- C-Step 5: Implement marker selection + popover (edit note, change type, delete)
-- C-Step 6: Persist markers in JSON v2 schema with backward compat for v1 images
-- C-Step 7: Python computed field `x_damage_summary` counts markers per type on `project.task`
-- C-Step 8: Full Playwright regression pass
+- C-Step 1 ✅ `drawingMode: "freehand"` added to state (default freehand)
+- C-Step 2 ✅ Mode toggle buttons (Draw / Pin) above damage colour toolbar
+- C-Step 3 ✅ `_placeMarker()` — click-to-place logic with auto-incrementing IDs and % coordinates
+- C-Step 4 ✅ `_drawMarkers()` — coloured circles with letter codes S/C/X/R/P + `#id` badges
+- C-Step 5 ✅ Hit-testing (`_hitMarker`) + OWL popover: change type, edit note, delete
+- C-Step 6 ✅ JSON v2 schema persistence + v0/v1 backward-compat in `_loadSavedFreehand` / `_loadSavedMarkers`
+- C-Step 7 ✅ `project.task.x_damage_summary` computed field (stored, depends on `x_inspection_data`)
+- C-Step 8 ⏳ Full Playwright regression — pending re-run in `bright_dev`
+
+### Files changed
+- `static/src/js/car_inspection_widget.js` — `_placeMarker`, `_drawMarkers`, `_hitMarker`, `_openPopover`, `closePopover`, `deleteMarker`, `updateMarkerNote`, `updateMarkerType`, `setDrawingMode`, `_redrawAll`, `_loadSavedFreehand`, `_loadSavedMarkers`, `_saveData` (v2), `_damageCode`
+- `static/src/xml/car_inspection_widget.xml` — Mode toggle row, popover card, marker legend
+- `models/project_task.py` — `x_damage_summary` Char field + `_compute_damage_summary`
 
 ---
 
@@ -284,7 +298,7 @@ Replaces the manual "KEY | DESCRIPTION" columns on the physical inspection sheet
 
 **Goal:** Full tablet/phone usability for technicians in the field.  
 **Estimated effort:** 2 days  
-**Can run in parallel with Phase C**
+**Prerequisite:** none — can be picked up at any time (Phase C ✅ already delivered)
 
 ### Changes required
 - `car_inspection_widget.xml` — add `t-on-touchstart`, `t-on-touchmove`, `t-on-touchend`
@@ -301,7 +315,7 @@ Replaces the manual "KEY | DESCRIPTION" columns on the physical inspection sheet
 
 **Goal:** Digital equivalent of the physical sheet's two-column damage table — record damage state **before the wash/service** (Pre-Wash) and **after** (Post-Wash), and show a side-by-side comparison.  
 **Estimated effort:** 3 days  
-**Prerequisite:** Phase B ✅ and Phase C complete
+**Prerequisite:** Phase B ✅ and Phase C ✅
 
 ### Business context
 The physical sheet note states:
@@ -339,7 +353,7 @@ This means:
 
 **Goal:** Print a digital version of the physical inspection sheet — car diagrams + structured damage table — in both Arabic and English.  
 **Estimated effort:** 2–3 days  
-**Prerequisite:** Phase C complete (needs structured markers for damage table)
+**Prerequisite:** Phase C ✅ (structured markers for damage table — already delivered)
 
 ### Report layout (matching physical sheet)
 ```
@@ -378,11 +392,11 @@ gap1_inspection/
 ## Implementation Order
 
 ```
-Phase A  ✅  →  Phase B  ✅  →  Quick Fix 1  →  Phase C  →  Phase D  →  Phase E  →  Phase F
-Realistic       Multi-          Rename          Structured    Touch       Pre/Post    PDF
-  car           view            "Paint          markers +     support     Wash        report
-  DONE          DONE            Defect"         table         (mobile)    mode        (bilingual)
-                                (2 min)         (1 week)      (2 days)    (3 days)    (2–3 days)
+Phase A  ✅  →  Phase B  ✅  →  Quick Fix 1 ✅  →  Phase C  ✅  →  Phase D  →  Phase E  →  Phase F
+Realistic       Multi-          Rename             Structured     Touch       Pre/Post    PDF
+  car           view            "Paint             markers +      support     Wash        report
+  DONE          DONE            Defect"            table          (mobile)    mode        (bilingual)
+                                DONE               DONE           (2 days)    (3 days)    (2–3 days)
 ```
 
 ---
@@ -393,8 +407,8 @@ Realistic       Multi-          Rename          Structured    Touch       Pre/Po
 |---|---|
 | A ✅ | `js` (`_drawCarOutline` rewritten + `_wheel`), `xml` (canvas size) |
 | B ✅ | `js` (`switchView`, `_saveData`, `_loadSavedImage`, `_drawTopView`, `_drawFrontView`, `_drawRearView`, `_drawSideView`), `xml` (tab UI + click wiring) |
-| Quick Fix 1 | `js` (TOOLS constant — 1 word change) |
-| C | `js` (marker mode, click-to-place, popover), `xml` (mode toggle), `models/project_task.py` (computed field) |
+| Quick Fix 1 ✅ | `js` (TOOLS constant — 1 word change) |
+| C ✅ | `js` (marker mode, click-to-place, popover, v2 schema), `xml` (mode toggle, popover card), `models/project_task.py` (`x_damage_summary` computed field) |
 | D | `xml` (touch events), `js` (touch handlers, ResizeObserver) |
 | E | `js` + `xml` (before/after toggle, diff overlay, stage lock) |
 | F | `report/inspection_report.xml`, `report/inspection_report_template.xml`, `__manifest__.py` |
@@ -407,10 +421,11 @@ Realistic       Multi-          Rename          Structured    Touch       Pre/Po
 All car drawings use Canvas 2D paths only (lines, Bézier curves, arcs). Zero external dependencies. Works fully offline.
 
 ### Backward compatibility guarantee
-- v0 `{ image }` → always treated as `top` view drawing
-- v1 `{ _v:1, top: { image }, ... }` → Phase B format (current)
-- v2 `{ _v:2, markers: [...], images: {...} }` → Phase C format
+- v0 `{ image }` → always treated as `top` view drawing (legacy, read-only compat)
+- v1 `{ _v:1, top: { image }, ... }` → Phase B format (legacy, read-only compat)
+- v2 `{ _v:2, images: { top: { image }, ... }, markers: [...] }` → **Phase C format (current write target)**
 - Each version detected by `val._v` field; missing `_v` = v0 legacy
+- On any save, the widget upgrades the record to v2 while preserving any previously saved view images
 
 ### Canvas size per view
 - Top-down (current): 700 × 400 px
