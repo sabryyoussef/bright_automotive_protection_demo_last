@@ -1,10 +1,26 @@
 <odoo>
+    <!--
+        Inherits the standard Project Task form to add the
+        Visual Car Inspection diagram as a dedicated tab.
+    -->
     <record id="view_project_task_form_inspection" model="ir.ui.view">
         <field name="name">project.task.form.inspection</field>
         <field name="model">project.task</field>
         <field name="inherit_id" ref="project.view_task_form2"/>
         <field name="arch" type="xml">
-            <field name="x_inspection_data" widget="car_inspection_widget"/>
+            <!-- Insert a new "Car Inspection" page before the existing pages -->
+            <xpath expr="//notebook" position="inside">
+                <page string="Car Inspection" name="car_inspection">
+                    <group>
+                        <field
+                            name="x_inspection_data"
+                            widget="car_inspection_widget"
+                            nolabel="1"
+                            colspan="2"
+                        />
+                    </group>
+                </page>
+            </xpath>
         </field>
     </record>
 </odoo>

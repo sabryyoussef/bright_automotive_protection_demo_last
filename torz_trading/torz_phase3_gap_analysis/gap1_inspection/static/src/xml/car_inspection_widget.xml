@@ -1,8 +1,48 @@
-<templates id="template" xml:space="preserve">
-    <t t-name="CarInspectionWidgetTemplate">
-        <div>
-            <canvas width="400" height="200" style="border:1px solid #888; background:#fff;"></canvas>
-            <div style="font-size: 12px; color: #888;">Draw lines to mark damage (demo)</div>
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="gap1_inspection.CarInspectionWidget">
+        <div class="o_car_inspection_widget">
+
+            <!-- Toolbar -->
+            <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                <span class="fw-semibold me-1">Mark damage:</span>
+                <t t-foreach="TOOLS" t-as="tool" t-key="tool.color">
+                    <button
+                        t-att-class="'btn btn-sm ' + (state.color === tool.color ? 'btn-primary' : 'btn-outline-secondary')"
+                        t-att-title="tool.label"
+                        t-on-click="() => this.setColor(tool.color)">
+                        <t t-esc="tool.label"/>
+                    </button>
+                </t>
+                <button class="btn btn-sm btn-outline-danger ms-auto" t-on-click="clearCanvas">
+                    Clear
+                </button>
+            </div>
+
+            <!-- Canvas -->
+            <canvas
+                t-ref="canvas"
+                width="500"
+                height="300"
+                style="border:1px solid #dee2e6; border-radius:4px; background:#fafafa; display:block; max-width:100%; cursor:crosshair;"
+                t-on-mousedown="onMouseDown"
+                t-on-mousemove="onMouseMove"
+                t-on-mouseup="onMouseUp"
+                t-on-mouseleave="onMouseUp"
+            />
+
+            <!-- Legend -->
+            <div class="d-flex flex-wrap gap-3 mt-1" style="font-size:11px; color:#6c757d;">
+                <t t-foreach="TOOLS" t-as="tool" t-key="tool.color + '_l'">
+                    <span>
+                        <span t-att-style="'background:' + tool.color + ';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;'"/>
+                        <t t-esc="tool.label"/>
+                    </span>
+                </t>
+            </div>
+
         </div>
     </t>
+
 </templates>
