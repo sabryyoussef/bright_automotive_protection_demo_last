@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!--
+        Portal page that hosts the visual car inspection canvas.
+
+        At P-2 this page only renders the chrome (portal layout, header, breadcrumbs)
+        and an empty mount-point div. The OWL widget bootstrap and asset bundle are
+        added in P-3; the save endpoint is added in P-4.
+
+        The mount-point div carries data-* attributes so that:
+          - the frontend bootstrap (P-3) can locate it and read task_id + access_token
+            without parsing the URL;
+          - the save endpoint (P-4) can be called via fetch() with the token in the body.
+    -->
+    <template id="inspection_page" name="Vehicle Inspection">
+        <t t-call="portal.portal_layout">
+            <t t-set="title">Vehicle Inspection</t>
+
+            <div class="container my-4">
+
+                <h2 class="mb-2">
+                    <span t-out="task.name or 'Vehicle Inspection'"/>
+                </h2>
+
+                <div class="text-muted mb-3">
+                    <span t-if="task.partner_id">
+                        Customer: <span t-out="task.partner_id.name"/>
+                    </span>
+                    <span t-if="task.stage_id" class="ms-3">
+                        Stage: <span t-out="task.stage_id.name"/>
+                    </span>
+                </div>
+
+                <!--
+                    Lock banner (P-7). Shown when stage-gating has flagged the
+                    inspection as read-only. The widget itself is also mounted
+                    with readonly=true, and the save endpoint rejects writes
+                    with `error=inspection_locked` so the lock cannot be
+                    bypassed by a forged POST.
+                -->
+                <div t-if="readonly"
+                     class="alert alert-warning"
+                     role="status">
+                    <strong>Inspection locked.</strong>
+                    <span t-if="lock_reason"
+                          t-out="lock_reason"
+                          class="ms-1"/>
+                    <span t-else=""
+                          class="ms-1">This inspection is read-only.</span>
+                </div>
+
+                <!--
+                    Damage summary, surfaced server-side so it remains visible
+                    even when the canvas is read-only and the user cannot
+                    switch views (which is gated by the widget's own readonly
+                    short-circuit on switchView).
+                -->
+                <div t-if="damage_summary"
+                     class="card mb-3">
+                    <div class="card-body py-2">
+                        <span class="fw-semibold me-2">Damage Summary:</span>
+                        <span t-out="damage_summary"/>
+                    </div>
+                </div>
+
+                <!--
+                    Mount point. The OWL widget is mounted into this div by
+                    InspectionPortalInteraction (gap1_inspection_portal/static/src/js/
+                    inspection_portal_interaction.js); see selector match
+                    on `.o_inspection_portal_mount`.
+
+                    initial_data_json is a JSON-encoded dump of the task's current
+                    x_inspection_data (or "" if empty). data-readonly is "1" or "0".
+                    Server-side rendering is gated on a portal layout placeholder
+                    that is replaced once the widget mounts.
+                -->
+                <div
+                    class="o_inspection_portal_mount"
+                    t-att-data-task-id="task.id"
+                    t-att-data-access-token="access_token"
+                    t-att-data-initial-data="initial_data_json or ''"
+                    t-att-data-readonly="'1' if readonly else '0'"
+                >
+                    <div class="text-center text-muted my-4">
+                        <span>Loading inspection canvas...</span>
+                    </div>
+                </div>
+
+            </div>
+        </t>
+    </template>
+
+    <!--
+        Portal home card (P-6).
+
+        Adds a "Vehicle Inspections" entry to the standard /my page, alongside
+        Projects / Tasks / Invoices / etc. The placeholder_count="inspection_count"
+        is filled by InspectionPortalController._prepare_home_portal_values.
+    -->
+    <template id="portal_my_home_inspection"
+              name="Portal layout : inspection menu entry"
+              inherit_id="portal.portal_my_home"
+              priority="40"
+              customize_show="True">
+        <xpath expr="//div[hasclass('o_portal_docs')]" position="before">
+            <t t-set="portal_service_category_enable" t-value="True"/>
+        </xpath>
+        <div id="portal_service_category" position="inside">
+            <t t-call="portal.portal_docs_entry">
+                <t t-set="title">Vehicle Inspections</t>
+                <t t-set="url" t-value="'/my/inspections'"/>
+                <t t-set="text">Open visual inspection forms for your vehicles</t>
+                <t t-set="placeholder_count" t-value="'inspection_count'"/>
+            </t>
+        </div>
+    </template>
+
+    <!--
+        Portal breadcrumb registration (P-6).
+
+        Plug "Vehicle Inspections" into the standard portal breadcrumb bar
+        so the listing page shows ".. > Vehicle Inspections" and the
+        per-record canvas page shows ".. > Vehicle Inspections > <task>".
+    -->
+    <template id="portal_inspection_breadcrumbs"
+              name="Portal breadcrumbs: inspection entry"
+              inherit_id="portal.portal_breadcrumbs"
+              priority="40">
+        <xpath expr="//ol[hasclass('o_portal_submenu')]" position="inside">
+            <li t-if="page_name == 'inspection'"
+                t-attf-class="breadcrumb-item #{'active ' if not task else ''}">
+                <a t-if="task" href="/my/inspections">Vehicle Inspections</a>
+                <t t-else="">Vehicle Inspections</t>
+            </li>
+            <li t-if="page_name == 'inspection' and task"
+                class="breadcrumb-item active text-truncate">
+                <span t-out="task.name"/>
+            </li>
+        </xpath>
+    </template>
+
+    <!--
+        Listing template at /my/inspections.
+
+        Reuses portal.portal_layout and portal.portal_searchbar like the
+        standard /my/projects page. Each row links to /my/inspection/<id>
+        (the auth='user' canvas route added in P-2). For tasks where the
+        inspection has not yet been started (no _v in JSON), we display a
+        muted "Not started" badge instead of the damage summary so the
+        customer can tell at a glance which forms still need work.
+    -->
+    <template id="portal_my_inspections" name="My Vehicle Inspections">
+        <t t-call="portal.portal_layout">
+            <t t-set="breadcrumbs_searchbar" t-value="True"/>
+            <t t-call="portal.portal_searchbar">
+                <t t-set="title">Vehicle Inspections</t>
+            </t>
+
+            <t t-if="not inspections">
+                <div class="alert alert-info mt-3" role="alert">
+                    No vehicle inspections are linked to your account yet.
+                </div>
+            </t>
+
+            <t t-if="inspections" t-call="portal.portal_table">
+                <thead>
+                    <tr>
+                        <th>Inspection</th>
+                        <th>Stage</th>
+                        <th>Damage Summary</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="inspections" t-as="inspection">
+                        <td class="text-break">
+                            <a t-attf-href="/my/inspection/#{inspection.id}">
+                                <span t-out="inspection.name"/>
+                            </a>
+                            <div class="small text-muted"
+                                 t-if="inspection.partner_id">
+                                <span t-out="inspection.partner_id.name"/>
+                            </div>
+                        </td>
+                        <td>
+                            <span t-if="inspection.stage_id"
+                                  class="badge text-bg-light"
+                                  t-out="inspection.stage_id.name"/>
+                            <span t-else=""
+                                  class="text-muted">-</span>
+                        </td>
+                        <td>
+                            <span t-if="inspection.x_damage_summary"
+                                  t-out="inspection.x_damage_summary"/>
+                            <span t-else=""
+                                  class="badge text-bg-secondary">Not started</span>
+                        </td>
+                        <td class="text-end">
+                            <a t-attf-href="/my/inspection/#{inspection.id}"
+                               class="btn btn-sm btn-primary">
+                                Open Inspection
+                            </a>
+                        </td>
+                    </tr>
+                </tbody>
+            </t>
+        </t>
+    </template>
+
+</odoo>

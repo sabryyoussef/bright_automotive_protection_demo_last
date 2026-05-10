@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!--
+        Adds a "Send Inspection Link" button to the project.task form header
+        and a small reminder inside the Car Inspection page.
+
+        The button rotates project.task.access_token (so older private links
+        stop working) and opens the standard mail composer pre-filled with
+        mail_template_inspection_link.
+
+        We inherit project.view_task_form2 (the standard task form) so the
+        same button appears in every flavour of the task form, including
+        Field Service (industry_fsm).
+    -->
+    <record id="view_project_task_form_inspection_portal" model="ir.ui.view">
+        <field name="name">project.task.form.inspection.portal</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project.view_task_form2"/>
+        <field name="arch" type="xml">
+
+            <!-- Header button: visible at the top of the form, next to the stage statusbar. -->
+            <xpath expr="//header" position="inside">
+                <button
+                    name="action_send_inspection_link"
+                    type="object"
+                    string="Send Inspection Link"
+                    class="oe_highlight"
+                    confirm="This will generate a new private inspection link and invalidate any older inspection links for this task. Continue?"
+                    help="Email a private link to the customer or technician so they can fill in the inspection from a tablet or phone. Each click rotates the token, invalidating older links."
+                    invisible="not partner_id"/>
+            </xpath>
+
+        </field>
+    </record>
+
+    <!--
+        Inside the Car Inspection page (added by gap1_inspection), keep a
+        small contextual reminder so technicians who land on the inspection
+        tab know how the link works. No button here; the actionable button
+        lives in the form header above.
+    -->
+    <record id="view_project_task_form_inspection_portal_hint" model="ir.ui.view">
+        <field name="name">project.task.form.inspection.portal.hint</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="gap1_inspection.view_project_task_form_inspection"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='car_inspection']/group[1]" position="before">
+                <div name="inspection_portal_hint" class="alert alert-info py-2 mb-2" role="status">
+                    <span invisible="not partner_id">
+                        Use the
+                        <strong>Send Inspection Link</strong>
+                        button at the top of the form to email a private inspection URL to
+                        the customer or technician. Clicking it rotates the link, invalidating
+                        previously sent ones.
+                    </span>
+                    <span invisible="partner_id">
+                        Set a
+                        <strong>Customer</strong>
+                        on the task to enable sending the private inspection link.
+                    </span>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>
