@@ -23,7 +23,7 @@ export class CarInspectionWidget extends Component {
     setup() {
         this.TOOLS = TOOLS;
         this.canvasRef = useRef("canvas");
-        this.state = useState({ color: TOOLS[0].color });
+        this.state = useState({ color: TOOLS[0].color, currentView: "top" });
         this._isDrawing = false;
         this._lastPos = null;
         this._canvas = null;
@@ -47,6 +47,8 @@ export class CarInspectionWidget extends Component {
 
     // ── Drawing ────────────────────────────────────────────────────────────
 
+    // ── Helpers ────────────────────────────────────────────────────────────
+
     _rrect(ctx, x, y, w, h, r) {
         ctx.beginPath();
         ctx.moveTo(x + r, y);
@@ -61,71 +63,550 @@ export class CarInspectionWidget extends Component {
         ctx.closePath();
     }
 
+    _wheel(ctx, cx, cy, outerR, innerR) {
+        // tyre
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+        ctx.fillStyle = "#2c2c2c";
+        ctx.fill();
+        // rim
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fillStyle = "#bdc3c7";
+        ctx.fill();
+        // hub
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR * 0.35, 0, Math.PI * 2);
+        ctx.fillStyle = "#7f8c8d";
+        ctx.fill();
+    }
+
+    // ── Phase B-Step 5: View dispatcher ───────────────────────────────────
+
     _drawCarOutline() {
+        const view = this.state.currentView;
+        if      (view === "front") { this._drawFrontView(); }
+        else if (view === "rear")  { this._drawRearView();  }
+        else if (view === "left")  { this._drawSideView("left");  }
+        else if (view === "right") { this._drawSideView("right"); }
+        else                       { this._drawTopView(); }
+    }
+
+    // ── Phase A: Realistic proportioned top-down car drawing ───────────────
+
+    _drawTopView() {
         const ctx = this._ctx;
-        const W = this._canvas.width;
-        const H = this._canvas.height;
+        const W = this._canvas.width;   // 700
+        const H = this._canvas.height;  // 400
         const cx = W / 2;
-        const cW = 120, cH = 220;
-        const cX = cx - cW / 2, cY = (H - cH) / 2;
+        const cy = H / 2;
 
         ctx.clearRect(0, 0, W, H);
 
-        // body
-        ctx.fillStyle = "#ecf0f1";
+        // ── Background grid (subtle) ──────────────────────────────────────
+        ctx.strokeStyle = "#f0f0f0";
+        ctx.lineWidth = 0.5;
+        for (let x = 0; x < W; x += 40) {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+        }
+        for (let y = 0; y < H; y += 40) {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+        }
+
+        // ── Car proportions (top-down sedan, centred) ────────────────────
+        // Total: 360 × 168 px, centred on canvas
+        const carL  = 360;   // total length
+        const carW  = 168;   // total width (incl. mirrors ~8px each side)
+        const bodyW = 152;   // body width without mirrors
+        const carX  = cx - carL / 2;
+        const carY  = cy - carW / 2;
+
+        // Geometry landmarks (x from carX, front = left)
+        const hood      = carX + 50;   // where hood ends / windscreen starts
+        const roofFront = carX + 90;   // A-pillar front
+        const roofRear  = carX + 270;  // C-pillar rear
+        const trunk     = carX + 310;  // where trunk starts
+        const carEnd    = carX + carL;
+
+        const bodyTop = cy - bodyW / 2;
+        const bodyBot = cy + bodyW / 2;
+        const roofTop = cy - 58;
+        const roofBot = cy + 58;
+
+        // ── Drop shadow ────────────────────────────────────────────────────
+        ctx.shadowColor   = "rgba(0,0,0,0.18)";
+        ctx.shadowBlur    = 16;
+        ctx.shadowOffsetX = 4;
+        ctx.shadowOffsetY = 4;
+
+        // ── Body shape (Bézier curved body) ───────────────────────────────
+        const bodyGrad = ctx.createLinearGradient(cx, bodyTop, cx, bodyBot);
+        bodyGrad.addColorStop(0,   "#dde3e8");
+        bodyGrad.addColorStop(0.3, "#f0f4f7");
+        bodyGrad.addColorStop(0.5, "#ffffff");
+        bodyGrad.addColorStop(0.7, "#f0f4f7");
+        bodyGrad.addColorStop(1,   "#dde3e8");
+
+        ctx.beginPath();
+        // Front bumper curve
+        ctx.moveTo(carX + 8, bodyTop + 22);
+        ctx.bezierCurveTo(carX, bodyTop + 10, carX, bodyTop + 10, carX + 4, cy);
+        ctx.bezierCurveTo(carX, bodyBot - 10, carX, bodyBot - 10, carX + 8, bodyBot - 22);
+        // Rear left → right along bottom
+        ctx.bezierCurveTo(carX + 20, bodyBot + 2, carX + 30, bodyBot + 4, cx, bodyBot + 5);
+        ctx.bezierCurveTo(carEnd - 30, bodyBot + 4, carEnd - 20, bodyBot + 2, carEnd - 8, bodyBot - 18);
+        // Rear bumper
+        ctx.bezierCurveTo(carEnd, bodyBot - 10, carEnd, bodyBot - 10, carEnd - 4, cy);
+        ctx.bezierCurveTo(carEnd, bodyTop + 10, carEnd, bodyTop + 10, carEnd - 8, bodyTop + 18);
+        // Right side back to front
+        ctx.bezierCurveTo(carEnd - 20, bodyTop - 2, carEnd - 30, bodyTop - 4, cx, bodyTop - 5);
+        ctx.bezierCurveTo(carX + 30, bodyTop - 4, carX + 20, bodyTop - 2, carX + 8, bodyTop + 22);
+        ctx.closePath();
+        ctx.fillStyle = bodyGrad;
+        ctx.fill();
+        ctx.shadowColor = "transparent";
+        ctx.shadowBlur  = 0;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 0;
         ctx.strokeStyle = "#95a5a6";
         ctx.lineWidth = 1.5;
-        this._rrect(ctx, cX, cY, cW, cH, 18);
-        ctx.fill(); ctx.stroke();
+        ctx.stroke();
 
-        // windscreens
-        ctx.fillStyle = "#d6eaf8";
+        // ── Roof / cabin area ─────────────────────────────────────────────
+        const roofGrad = ctx.createLinearGradient(cx, roofTop, cx, roofBot);
+        roofGrad.addColorStop(0,   "#c8cfd4");
+        roofGrad.addColorStop(0.5, "#e8ecef");
+        roofGrad.addColorStop(1,   "#c8cfd4");
+        ctx.beginPath();
+        ctx.moveTo(roofFront, roofTop);
+        ctx.bezierCurveTo(roofFront + 10, roofTop - 3, roofRear - 10, roofTop - 3, roofRear, roofTop);
+        ctx.lineTo(roofRear, roofBot);
+        ctx.bezierCurveTo(roofRear - 10, roofBot + 3, roofFront + 10, roofBot + 3, roofFront, roofBot);
+        ctx.closePath();
+        ctx.fillStyle = roofGrad;
+        ctx.fill();
+        ctx.strokeStyle = "#7f8c8d";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // ── Front windscreen ──────────────────────────────────────────────
+        ctx.beginPath();
+        ctx.moveTo(hood, bodyTop + 14);
+        ctx.lineTo(roofFront, roofTop + 2);
+        ctx.lineTo(roofFront, roofBot - 2);
+        ctx.lineTo(hood, bodyBot - 14);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(173, 216, 230, 0.55)";
+        ctx.fill();
         ctx.strokeStyle = "#aab7c4";
-        this._rrect(ctx, cX + 15, cY + 28, cW - 30, 42, 8);
-        ctx.fill(); ctx.stroke();
-        this._rrect(ctx, cX + 15, cY + cH - 70, cW - 30, 40, 8);
-        ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-        // wheels
-        ctx.fillStyle = "#555";
-        ctx.strokeStyle = "transparent";
-        ctx.fillRect(cX - 18, cY + 25, 14, 36);
-        ctx.fillRect(cX + cW + 4, cY + 25, 14, 36);
-        ctx.fillRect(cX - 18, cY + cH - 60, 14, 36);
-        ctx.fillRect(cX + cW + 4, cY + cH - 60, 14, 36);
+        // ── Rear windscreen ───────────────────────────────────────────────
+        ctx.beginPath();
+        ctx.moveTo(trunk, bodyTop + 12);
+        ctx.lineTo(roofRear, roofTop + 2);
+        ctx.lineTo(roofRear, roofBot - 2);
+        ctx.lineTo(trunk, bodyBot - 12);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(173, 216, 230, 0.45)";
+        ctx.fill();
+        ctx.strokeStyle = "#aab7c4";
+        ctx.lineWidth = 1;
+        ctx.stroke();
 
-        // labels
+        // ── Door lines ────────────────────────────────────────────────────
+        const door1 = carX + 130;  // front door rear edge
+        const door2 = carX + 230;  // rear door rear edge
+        ctx.strokeStyle = "#a0aab0";
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([2, 2]);
+        // front door
+        ctx.beginPath(); ctx.moveTo(door1, bodyTop + 6); ctx.lineTo(door1, bodyBot - 6); ctx.stroke();
+        // rear door
+        ctx.beginPath(); ctx.moveTo(door2, bodyTop + 6); ctx.lineTo(door2, bodyBot - 6); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // ── Door handles (small rectangles) ──────────────────────────────
         ctx.fillStyle = "#7f8c8d";
-        ctx.font = "11px sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("FRONT", cx, cY - 8);
-        ctx.fillText("REAR",  cx, cY + cH + 18);
-        ctx.textAlign = "left";
-        ctx.fillText("L", cX - 13, H / 2 + 4);
-        ctx.textAlign = "right";
-        ctx.fillText("R", cX + cW + 18, H / 2 + 4);
+        // left side handles
+        ctx.fillRect(carX + 100, bodyTop + 2,  20, 5);
+        ctx.fillRect(carX + 200, bodyTop + 2,  20, 5);
+        // right side handles
+        ctx.fillRect(carX + 100, bodyBot - 7,  20, 5);
+        ctx.fillRect(carX + 200, bodyBot - 7,  20, 5);
 
+        // ── Headlights ────────────────────────────────────────────────────
+        ctx.fillStyle = "#fef9c3";
+        ctx.strokeStyle = "#d4a900";
+        ctx.lineWidth = 1;
+        // left
+        ctx.beginPath();
+        ctx.moveTo(carX + 6, bodyTop + 22);
+        ctx.lineTo(carX + 28, bodyTop + 14);
+        ctx.lineTo(carX + 28, bodyTop + 32);
+        ctx.lineTo(carX + 6, bodyTop + 38);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // right
+        ctx.beginPath();
+        ctx.moveTo(carX + 6, bodyBot - 22);
+        ctx.lineTo(carX + 28, bodyBot - 14);
+        ctx.lineTo(carX + 28, bodyBot - 32);
+        ctx.lineTo(carX + 6, bodyBot - 38);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // ── Tail lights ───────────────────────────────────────────────────
+        ctx.fillStyle = "#fca5a5";
+        ctx.strokeStyle = "#c0392b";
+        ctx.lineWidth = 1;
+        // left
+        ctx.beginPath();
+        ctx.moveTo(carEnd - 6, bodyTop + 18);
+        ctx.lineTo(carEnd - 26, bodyTop + 12);
+        ctx.lineTo(carEnd - 26, bodyTop + 30);
+        ctx.lineTo(carEnd - 6, bodyTop + 34);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // right
+        ctx.beginPath();
+        ctx.moveTo(carEnd - 6, bodyBot - 18);
+        ctx.lineTo(carEnd - 26, bodyBot - 12);
+        ctx.lineTo(carEnd - 26, bodyBot - 30);
+        ctx.lineTo(carEnd - 6, bodyBot - 34);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // ── Front grille ──────────────────────────────────────────────────
+        ctx.fillStyle = "#34495e";
+        this._rrect(ctx, carX + 2, cy - 22, 16, 44, 3);
+        ctx.fill();
+        ctx.strokeStyle = "#2c3e50";
+        ctx.lineWidth = 0.5;
+        for (let gy = cy - 18; gy < cy + 18; gy += 7) {
+            ctx.beginPath(); ctx.moveTo(carX + 3, gy); ctx.lineTo(carX + 17, gy); ctx.stroke();
+        }
+
+        // ── Side mirrors ─────────────────────────────────────────────────
+        ctx.fillStyle = "#bdc3c7";
+        ctx.strokeStyle = "#95a5a6";
+        ctx.lineWidth = 1;
+        // left mirror
+        this._rrect(ctx, carX + 70, carY,        18, 10, 3); ctx.fill(); ctx.stroke();
+        // right mirror
+        this._rrect(ctx, carX + 70, carY + carW - 10, 18, 10, 3); ctx.fill(); ctx.stroke();
+
+        // ── Wheels (elliptical, realistic) ────────────────────────────────
+        const wFront = carX + 72;
+        const wRear  = carX + 288;
+        const wLeft  = cy - 82;
+        const wRight = cy + 82;
+        const outerR = 26, innerR = 17;
+
+        this._wheel(ctx, wFront, wLeft,  outerR, innerR);
+        this._wheel(ctx, wFront, wRight, outerR, innerR);
+        this._wheel(ctx, wRear,  wLeft,  outerR, innerR);
+        this._wheel(ctx, wRear,  wRight, outerR, innerR);
+
+        // ── Direction & scale labels ──────────────────────────────────────
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillStyle = "#7f8c8d";
+        ctx.textAlign = "center";
+        ctx.fillText("◀  FRONT", cx, carY + 10);
+        ctx.fillText("REAR  ▶", cx, carY + carW - 2);
+        ctx.font = "10px sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText("LEFT", carX - 2, cy + 3);
+        ctx.textAlign = "right";
+        ctx.fillText("RIGHT", carX + carL + 2, cy + 3);
+
+        // ── Scale bar ─────────────────────────────────────────────────────
+        ctx.strokeStyle = "#bbb";
+        ctx.lineWidth = 1;
+        ctx.textAlign = "center";
+        ctx.font = "9px sans-serif";
+        ctx.fillStyle = "#aaa";
+        const sbX = 30, sbY = H - 16, sbW = 75;
+        ctx.beginPath(); ctx.moveTo(sbX, sbY); ctx.lineTo(sbX + sbW, sbY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sbX, sbY - 4); ctx.lineTo(sbX, sbY + 4); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sbX + sbW, sbY - 4); ctx.lineTo(sbX + sbW, sbY + 4); ctx.stroke();
+        ctx.fillText("≈ 1 m", sbX + sbW / 2, sbY - 5);
+
+        // reset
         ctx.textAlign = "left";
         ctx.lineWidth = 2;
         ctx.strokeStyle = "#000";
+        ctx.setLineDash([]);
+    }
+
+    // ── Front view (head-on, 700×400) ─────────────────────────────────────
+
+    _drawFrontView() {
+        const ctx = this._ctx;
+        const W = this._canvas.width;
+        const H = this._canvas.height;
+        ctx.clearRect(0, 0, W, H);
+
+        // grid
+        ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 0.5;
+        for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+        const cx = W / 2, groundY = H - 60;
+        const bodyW = 300, roofW = 220, bodyH = 130, roofH = 80;
+        const bodyX = cx - bodyW / 2, bodyY = groundY - bodyH;
+        const roofX = cx - roofW / 2, roofY = bodyY - roofH;
+
+        // drop shadow
+        ctx.shadowColor = "rgba(0,0,0,0.15)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 6;
+
+        // body
+        const bg = ctx.createLinearGradient(bodyX, 0, bodyX + bodyW, 0);
+        bg.addColorStop(0, "#c8cfd4"); bg.addColorStop(0.5, "#f0f4f7"); bg.addColorStop(1, "#c8cfd4");
+        this._rrect(ctx, bodyX, bodyY, bodyW, bodyH, 12);
+        ctx.fillStyle = bg; ctx.fill(); ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 1.5; ctx.stroke();
+
+        // roof
+        const rg = ctx.createLinearGradient(roofX, 0, roofX + roofW, 0);
+        rg.addColorStop(0, "#b0bec5"); rg.addColorStop(0.5, "#e0e6ea"); rg.addColorStop(1, "#b0bec5");
+        this._rrect(ctx, roofX, roofY, roofW, roofH, 16);
+        ctx.fillStyle = rg; ctx.fill();
+        ctx.strokeStyle = "#7f8c8d"; ctx.lineWidth = 1; ctx.stroke();
+
+        // windscreen
+        const wsX = roofX + 10, wsY = roofY + 8, wsW = roofW - 20, wsH = roofH - 16;
+        this._rrect(ctx, wsX, wsY, wsW, wsH, 10);
+        ctx.fillStyle = "rgba(173,216,230,0.6)"; ctx.fill();
+        ctx.strokeStyle = "#aab7c4"; ctx.lineWidth = 1; ctx.stroke();
+
+        // headlights
+        const hlY = bodyY + 20, hlH = 30;
+        [[bodyX + 10, "#fef9c3", "#d4a900"], [bodyX + bodyW - 60, "#fef9c3", "#d4a900"]].forEach(([x, f, s]) => {
+            this._rrect(ctx, x, hlY, 50, hlH, 6);
+            ctx.fillStyle = f; ctx.fill(); ctx.strokeStyle = s; ctx.lineWidth = 1; ctx.stroke();
+        });
+
+        // grille
+        this._rrect(ctx, cx - 60, bodyY + bodyH - 40, 120, 32, 4);
+        ctx.fillStyle = "#34495e"; ctx.fill();
+        ctx.strokeStyle = "#2c3e50"; ctx.lineWidth = 0.5;
+        for (let gx = cx - 54; gx < cx + 54; gx += 14) {
+            ctx.beginPath(); ctx.moveTo(gx, bodyY + bodyH - 38); ctx.lineTo(gx, bodyY + bodyH - 10); ctx.stroke();
+        }
+
+        // wheels
+        [[bodyX - 10, groundY], [bodyX + bodyW - 30, groundY]].forEach(([wx, wy]) => {
+            ctx.beginPath(); ctx.ellipse(wx + 20, wy, 38, 18, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "#2c2c2c"; ctx.fill();
+            ctx.beginPath(); ctx.ellipse(wx + 20, wy, 24, 11, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "#bdc3c7"; ctx.fill();
+        });
+
+        // ground line
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(bodyX - 40, groundY + 18); ctx.lineTo(bodyX + bodyW + 40, groundY + 18); ctx.stroke();
+
+        // label
+        ctx.font = "bold 12px sans-serif"; ctx.fillStyle = "#7f8c8d"; ctx.textAlign = "center";
+        ctx.fillText("FRONT VIEW", cx, H - 20);
+        ctx.textAlign = "left";
+    }
+
+    // ── Rear view (700×400) ────────────────────────────────────────────────
+
+    _drawRearView() {
+        const ctx = this._ctx;
+        const W = this._canvas.width;
+        const H = this._canvas.height;
+        ctx.clearRect(0, 0, W, H);
+
+        ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 0.5;
+        for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+        const cx = W / 2, groundY = H - 60;
+        const bodyW = 300, roofW = 220, bodyH = 130, roofH = 80;
+        const bodyX = cx - bodyW / 2, bodyY = groundY - bodyH;
+        const roofX = cx - roofW / 2, roofY = bodyY - roofH;
+
+        ctx.shadowColor = "rgba(0,0,0,0.15)"; ctx.shadowBlur = 12; ctx.shadowOffsetY = 6;
+
+        const bg = ctx.createLinearGradient(bodyX, 0, bodyX + bodyW, 0);
+        bg.addColorStop(0, "#c8cfd4"); bg.addColorStop(0.5, "#f0f4f7"); bg.addColorStop(1, "#c8cfd4");
+        this._rrect(ctx, bodyX, bodyY, bodyW, bodyH, 12);
+        ctx.fillStyle = bg; ctx.fill();
+        ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 1.5; ctx.stroke();
+
+        const rg = ctx.createLinearGradient(roofX, 0, roofX + roofW, 0);
+        rg.addColorStop(0, "#b0bec5"); rg.addColorStop(0.5, "#e0e6ea"); rg.addColorStop(1, "#b0bec5");
+        this._rrect(ctx, roofX, roofY, roofW, roofH, 16);
+        ctx.fillStyle = rg; ctx.fill();
+        ctx.strokeStyle = "#7f8c8d"; ctx.lineWidth = 1; ctx.stroke();
+
+        // rear windscreen
+        const wsX = roofX + 10, wsY = roofY + 8, wsW = roofW - 20, wsH = roofH - 16;
+        this._rrect(ctx, wsX, wsY, wsW, wsH, 10);
+        ctx.fillStyle = "rgba(173,216,230,0.5)"; ctx.fill();
+        ctx.strokeStyle = "#aab7c4"; ctx.lineWidth = 1; ctx.stroke();
+
+        // tail lights (red)
+        [[bodyX + 10, "#fca5a5", "#c0392b"], [bodyX + bodyW - 60, "#fca5a5", "#c0392b"]].forEach(([x, f, s]) => {
+            this._rrect(ctx, x, bodyY + 20, 50, 30, 6);
+            ctx.fillStyle = f; ctx.fill(); ctx.strokeStyle = s; ctx.lineWidth = 1; ctx.stroke();
+        });
+
+        // licence plate
+        this._rrect(ctx, cx - 40, bodyY + bodyH - 36, 80, 24, 3);
+        ctx.fillStyle = "#fefce8"; ctx.fill();
+        ctx.strokeStyle = "#d1d5db"; ctx.lineWidth = 1; ctx.stroke();
+        ctx.font = "bold 9px sans-serif"; ctx.fillStyle = "#374151"; ctx.textAlign = "center";
+        ctx.fillText("BRIGHT 01", cx, bodyY + bodyH - 18);
+
+        // wheels
+        [[bodyX - 10, groundY], [bodyX + bodyW - 30, groundY]].forEach(([wx, wy]) => {
+            ctx.beginPath(); ctx.ellipse(wx + 20, wy, 38, 18, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "#2c2c2c"; ctx.fill();
+            ctx.beginPath(); ctx.ellipse(wx + 20, wy, 24, 11, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "#bdc3c7"; ctx.fill();
+        });
+
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(bodyX - 40, groundY + 18); ctx.lineTo(bodyX + bodyW + 40, groundY + 18); ctx.stroke();
+
+        ctx.font = "bold 12px sans-serif"; ctx.fillStyle = "#7f8c8d"; ctx.textAlign = "center";
+        ctx.fillText("REAR VIEW", cx, H - 20);
+        ctx.textAlign = "left";
+    }
+
+    // ── Side view (left / right, 700×400) ─────────────────────────────────
+
+    _drawSideView(side) {
+        const ctx = this._ctx;
+        const W = this._canvas.width;
+        const H = this._canvas.height;
+        ctx.clearRect(0, 0, W, H);
+
+        ctx.strokeStyle = "#f0f0f0"; ctx.lineWidth = 0.5;
+        for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+        for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+        const groundY = H - 70;
+        const carL = 420, carBodyH = 110, roofH = 80, roofOffsetL = 80, roofOffsetR = 100;
+        const carX = (W - carL) / 2;
+        const bodyY = groundY - carBodyH;
+
+        // flip for right view
+        if (side === "right") {
+            ctx.save();
+            ctx.translate(W, 0);
+            ctx.scale(-1, 1);
+        }
+
+        ctx.shadowColor = "rgba(0,0,0,0.12)"; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+
+        // body
+        const bg = ctx.createLinearGradient(0, bodyY, 0, groundY);
+        bg.addColorStop(0, "#e0e7eb"); bg.addColorStop(0.5, "#f5f8fa"); bg.addColorStop(1, "#c8cfd4");
+        ctx.beginPath();
+        ctx.moveTo(carX + 20, groundY);
+        ctx.lineTo(carX + 20, bodyY + 10);
+        ctx.bezierCurveTo(carX + 20, bodyY, carX + 35, bodyY - 5, carX + 50, bodyY - 8);
+        // bonnet slope up
+        ctx.bezierCurveTo(carX + 90, bodyY - 12, carX + roofOffsetL, bodyY - roofH, carX + roofOffsetL, bodyY - roofH);
+        // roofline
+        ctx.lineTo(carX + carL - roofOffsetR, bodyY - roofH);
+        // C pillar down
+        ctx.bezierCurveTo(carX + carL - roofOffsetR + 20, bodyY - roofH, carX + carL - 30, bodyY - 5, carX + carL - 10, bodyY);
+        ctx.lineTo(carX + carL - 10, groundY);
+        ctx.closePath();
+        ctx.fillStyle = bg; ctx.fill();
+        ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 1.5; ctx.stroke();
+
+        // windscreen (front)
+        ctx.beginPath();
+        ctx.moveTo(carX + 50, bodyY - 8);
+        ctx.bezierCurveTo(carX + 90, bodyY - 12, carX + roofOffsetL, bodyY - roofH, carX + roofOffsetL, bodyY - roofH);
+        ctx.lineTo(carX + roofOffsetL + 10, bodyY - roofH);
+        ctx.bezierCurveTo(carX + 100, bodyY - 12, carX + 60, bodyY, carX + 60, bodyY);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(173,216,230,0.6)"; ctx.fill();
+        ctx.strokeStyle = "#aab7c4"; ctx.lineWidth = 1; ctx.stroke();
+
+        // rear windscreen
+        ctx.beginPath();
+        ctx.moveTo(carX + carL - roofOffsetR, bodyY - roofH);
+        ctx.lineTo(carX + carL - roofOffsetR - 10, bodyY - roofH);
+        ctx.bezierCurveTo(carX + carL - 80, bodyY - 10, carX + carL - 60, bodyY, carX + carL - 60, bodyY);
+        ctx.lineTo(carX + carL - 30, bodyY - 5);
+        ctx.bezierCurveTo(carX + carL - roofOffsetR + 10, bodyY - roofH + 5, carX + carL - roofOffsetR, bodyY - roofH, carX + carL - roofOffsetR, bodyY - roofH);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(173,216,230,0.45)"; ctx.fill();
+        ctx.strokeStyle = "#aab7c4"; ctx.lineWidth = 1; ctx.stroke();
+
+        // door lines (dashed)
+        const door1x = carX + 150, door2x = carX + 275;
+        ctx.strokeStyle = "#a0aab0"; ctx.lineWidth = 0.8; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(door1x, bodyY - 2); ctx.lineTo(door1x, groundY - 2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(door2x, bodyY - 2); ctx.lineTo(door2x, groundY - 2); ctx.stroke();
+        ctx.setLineDash([]);
+
+        // headlight
+        this._rrect(ctx, carX + 12, bodyY - 2, 22, 16, 4);
+        ctx.fillStyle = "#fef9c3"; ctx.fill();
+        ctx.strokeStyle = "#d4a900"; ctx.lineWidth = 1; ctx.stroke();
+
+        // tail light
+        this._rrect(ctx, carX + carL - 34, bodyY - 2, 22, 16, 4);
+        ctx.fillStyle = "#fca5a5"; ctx.fill();
+        ctx.strokeStyle = "#c0392b"; ctx.lineWidth = 1; ctx.stroke();
+
+        // door handles
+        ctx.fillStyle = "#7f8c8d";
+        ctx.fillRect(carX + 190, bodyY + carBodyH * 0.4, 24, 7);
+        ctx.fillRect(carX + 310, bodyY + carBodyH * 0.4, 24, 7);
+
+        // wheels
+        const wFrontX = carX + 78,  wRearX = carX + carL - 80, wheelR = 40;
+        [wFrontX, wRearX].forEach(wx => {
+            this._wheel(ctx, wx, groundY, wheelR, wheelR * 0.65);
+        });
+
+        // ground line
+        ctx.strokeStyle = "#95a5a6"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(carX - 20, groundY + wheelR * 0.5); ctx.lineTo(carX + carL + 20, groundY + wheelR * 0.5); ctx.stroke();
+
+        if (side === "right") { ctx.restore(); }
+
+        ctx.font = "bold 12px sans-serif"; ctx.fillStyle = "#7f8c8d"; ctx.textAlign = "center";
+        ctx.fillText(side === "left" ? "LEFT VIEW" : "RIGHT VIEW", W / 2, H - 20);
+        ctx.textAlign = "left";
     }
 
     _loadSavedImage() {
         const val = this.props.record.data[this.props.name];
-        if (val && val.image) {
-            const img = new Image();
-            img.onload = () => {
-                try { this._ctx.drawImage(img, 0, 0); } catch (_) {}
-            };
-            img.src = val.image;
-        }
+        if (!val) { return; }
+        // v1: { _v:1, top: { image }, ... }   v0 legacy: { image: "..." }
+        const src = val._v === 1
+            ? (val[this.state.currentView] && val[this.state.currentView].image)
+            : val.image;
+        if (!src) { return; }
+        const img = new Image();
+        img.onload = () => { try { this._ctx.drawImage(img, 0, 0); } catch (_) {} };
+        img.src = src;
     }
 
     _saveData() {
         if (this.props.readonly || !this._canvas) { return; }
         try {
             const image = this._canvas.toDataURL("image/png");
-            this.props.record.update({ [this.props.name]: { image } });
+            const existing = this.props.record.data[this.props.name] || {};
+            this.props.record.update({
+                [this.props.name]: {
+                    ...existing,
+                    _v: 1,
+                    [this.state.currentView]: { image },
+                },
+            });
         } catch (e) {
             console.error("[CarInspectionWidget] save error:", e);
         }
@@ -170,6 +651,20 @@ export class CarInspectionWidget extends Component {
 
     setColor(color) {
         this.state.color = color;
+    }
+
+    switchView(view) {
+        if (this.props.readonly || view === this.state.currentView) { return; }
+        this._saveData();
+        this.state.currentView = view;
+        setTimeout(() => {
+            try {
+                this._drawCarOutline();
+                this._loadSavedImage();
+            } catch (e) {
+                console.error("[CarInspectionWidget] switchView error:", e);
+            }
+        }, 0);
     }
 
     clearCanvas() {
