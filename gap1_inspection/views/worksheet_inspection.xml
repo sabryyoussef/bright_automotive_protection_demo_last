@@ -11,6 +11,9 @@
             <!-- Insert a new "Car Inspection" page before the existing pages -->
             <xpath expr="//notebook" position="inside">
                 <page string="Car Inspection" name="car_inspection">
+                    <!-- E-Step 5: exposes the server-computed lock signal to the OWL widget
+                         via props.record.data without ever being visible to the user. -->
+                    <field name="x_inspection_prewash_locked" invisible="1"/>
                     <group>
                         <field
                             name="x_inspection_data"

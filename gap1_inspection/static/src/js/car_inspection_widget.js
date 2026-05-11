@@ -19,6 +19,16 @@ const TOOLS = [
 const LOGICAL_W = 700;
 const LOGICAL_H = 400;
 
+const INSPECTION_VIEWS = ["top", "front", "rear", "left", "right"];
+
+// E-Step 6: normalised-coordinate tolerance for before/after marker matching.
+// Two markers with the same type and view are considered "the same damage" when
+// both x_pct and y_pct differ by no more than this value.
+// 0.04 ≈ 28 px on a 700 px canvas — roughly two marker radii, forgiving enough
+// for natural re-placement variance without matching clearly different positions.
+// Tune here; nothing else needs changing.
+const DIFF_TOLERANCE = 0.04;
+
 export class CarInspectionWidget extends Component {
     static template = "gap1_inspection.CarInspectionWidget";
     static components = {};
@@ -32,6 +42,8 @@ export class CarInspectionWidget extends Component {
         this.state = useState({
             color: TOOLS[0].color,
             currentView: "top",
+            // E-Step 1: wash phase UI only ("before" | "after"). Persistence + dual storage start in E-Step 3.
+            inspectionMode: "before",
             drawingMode: "freehand",
             popover: null,   // { markerId, x, y } — screen coords for popover position
         });
@@ -39,9 +51,11 @@ export class CarInspectionWidget extends Component {
         this._lastPos = null;
         this._canvas = null;
         this._ctx = null;
-        // C-Step 3: in-memory marker list for the current view
-        this._markers = [];   // [{ id, view, x, y, x_pct, y_pct, type, color, code, note }]
-        this._nextMarkerId = 1;
+        // E-Step 2–3: in-memory buckets (markers + per-view freehand); disk format is v3 `{ before, after }`.
+        this._modeData = {
+            before: { markers: [], images: {} },
+            after: { markers: [], images: {} },
+        };
         this._touchListenersBound = false;
         this._touchListenerOptions = { passive: false };
         this._boundTouchStart = this.onTouchStart.bind(this);
@@ -63,7 +77,7 @@ export class CarInspectionWidget extends Component {
                     this._applyCanvasSize();
                     this._observeResize();
                     this._drawCarOutline();
-                    this._loadSavedImage();
+                    this._loadSavedImage(true);
                 } catch (e) {
                     console.error("[CarInspectionWidget] canvas init error:", e);
                 }
@@ -131,8 +145,9 @@ export class CarInspectionWidget extends Component {
     _placeMarker(x, y) {
         if (!this._canvas) { return; }
         const tool = TOOLS.find(t => t.color === this.state.color) || TOOLS[0];
+        const bucket = this._getCurrentModeData();
         const marker = {
-            id:    this._nextMarkerId++,
+            id:    this._getNextMarkerId(),
             view:  this.state.currentView,
             x, y,
             x_pct: x / LOGICAL_W,
@@ -142,7 +157,7 @@ export class CarInspectionWidget extends Component {
             code:  this._damageCode(tool.label),
             note:  "",
         };
-        this._markers.push(marker);
+        bucket.markers.push(marker);
         this._redrawAll();
         this._saveData();
         return marker;
@@ -155,11 +170,43 @@ export class CarInspectionWidget extends Component {
         this._drawMarkers();
     }
 
+    // ── E-Step 6: diff helpers ──────────────────────────────────────────────
+
+    /**
+     * Returns true when `afterMarker` has at least one spatial + type match in
+     * the Pre-Wash ("before") bucket for the same view.
+     *
+     * Match criteria:
+     *   - same view (enforced implicitly — we only draw current-view markers,
+     *     but stored here explicitly for safety when used outside _drawMarkers)
+     *   - same `type` string (e.g. "scratch", "chip")
+     *   - |x_pct delta| ≤ DIFF_TOLERANCE  AND  |y_pct delta| ≤ DIFF_TOLERANCE
+     */
+    _hasMatchingBeforeMarker(afterMarker) {
+        return this._modeData.before.markers.some(b =>
+            b.view === afterMarker.view &&
+            b.type === afterMarker.type &&
+            Math.abs(b.x_pct - afterMarker.x_pct) <= DIFF_TOLERANCE &&
+            Math.abs(b.y_pct - afterMarker.y_pct) <= DIFF_TOLERANCE
+        );
+    }
+
+    /**
+     * Returns true when `marker` is a genuinely new Post-Wash damage — it lives
+     * in the "after" bucket and has no matching counterpart in "before".
+     *
+     * Always returns false in Pre-Wash mode so the overlay is never painted there.
+     */
+    _isNewAfterMarker(marker) {
+        if (this.state.inspectionMode !== "after") { return false; }
+        return !this._hasMatchingBeforeMarker(marker);
+    }
+
     /** Draw all markers for the current view as coloured circles with letter codes */
     _drawMarkers() {
         if (!this._ctx || !this._canvas) { return; }
         const ctx = this._ctx;
-        const viewMarkers = this._markers.filter(m => m.view === this.state.currentView);
+        const viewMarkers = this._getCurrentModeData().markers.filter(m => m.view === this.state.currentView);
         for (const m of viewMarkers) {
             const px = m.x_pct * LOGICAL_W;
             const py = m.y_pct * LOGICAL_H;
@@ -185,6 +232,31 @@ export class CarInspectionWidget extends Component {
             ctx.textAlign = "left";
             ctx.textBaseline = "alphabetic";
             ctx.fillText(`#${m.id}`, px + 12, py - 8);
+
+            // E-Step 6: Post-Wash "new damage" diff overlay.
+            // ctx.save/restore isolates setLineDash so it cannot bleed into
+            // subsequent markers or the freehand layer.
+            if (this._isNewAfterMarker(m)) {
+                ctx.save();
+                // dashed orange ring — radius 21 gives 7 px clearance outside the
+                // filled circle (radius 14) so it's clearly distinct
+                ctx.beginPath();
+                ctx.arc(px, py, 21, 0, Math.PI * 2);
+                ctx.strokeStyle = "#ff6600";
+                ctx.lineWidth = 2.5;
+                ctx.setLineDash([5, 3]);
+                ctx.globalAlpha = 0.95;
+                ctx.stroke();
+                // "NEW" badge centred directly above the ring
+                ctx.setLineDash([]);
+                ctx.font = "bold 9px sans-serif";
+                ctx.fillStyle = "#ff6600";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "bottom";
+                ctx.globalAlpha = 1;
+                ctx.fillText("NEW", px, py - 24);
+                ctx.restore();
+            }
         }
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
@@ -197,7 +269,7 @@ export class CarInspectionWidget extends Component {
         if (!this._canvas) { return null; }
         const view = this.state.currentView;
         const HIT_R = 18;
-        return this._markers.find(m => {
+        return this._getCurrentModeData().markers.find(m => {
             if (m.view !== view) { return false; }
             const px = m.x_pct * LOGICAL_W;
             const py = m.y_pct * LOGICAL_H;
@@ -214,21 +286,25 @@ export class CarInspectionWidget extends Component {
     }
 
     deleteMarker(id) {
-        this._markers = this._markers.filter(m => m.id !== id);
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
+        const bucket = this._getCurrentModeData();
+        bucket.markers = bucket.markers.filter(m => m.id !== id);
         this.state.popover = null;
         this._redrawAll();
         this._saveData();
     }
 
     updateMarkerNote(id, note) {
-        const m = this._markers.find(m => m.id === id);
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
+        const m = this._getCurrentModeData().markers.find(m => m.id === id);
         if (m) { m.note = note; this._saveData(); }
     }
 
     updateMarkerType(id, label) {
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
         const tool = TOOLS.find(t => t.label === label);
         if (!tool) { return; }
-        const m = this._markers.find(m => m.id === id);
+        const m = this._getCurrentModeData().markers.find(m => m.id === id);
         if (!m) { return; }
         m.type  = label.toLowerCase().replace(" ", "_");
         m.color = tool.color;
@@ -738,34 +814,99 @@ export class CarInspectionWidget extends Component {
         ctx.textAlign = "left";
     }
 
-    _loadSavedImage() {
+    /**
+     * E-Step 2: active Pre-Wash / Post-Wash bucket (markers + in-memory images per view).
+     */
+    _getCurrentModeData() {
+        return this.state.inspectionMode === "after" ? this._modeData.after : this._modeData.before;
+    }
+
+    /** New marker id unique across both mode buckets (avoids collisions before v3). */
+    _getNextMarkerId() {
+        const all = [...this._modeData.before.markers, ...this._modeData.after.markers];
+        return all.length ? Math.max(...all.map(m => m.id)) + 1 : 1;
+    }
+
+    /** Deep-clone one v3-style branch `{ markers, images }` for RAM buckets. */
+    _cloneInspectionBucket(source) {
+        const out = { markers: [], images: {} };
+        if (!source || typeof source !== "object") {
+            return out;
+        }
+        if (Array.isArray(source.markers)) {
+            out.markers = source.markers.map(m => ({ ...m }));
+        }
+        if (source.images && typeof source.images === "object") {
+            for (const view of INSPECTION_VIEWS) {
+                const cell = source.images[view];
+                const img = cell && cell.image;
+                if (img) {
+                    out.images[view] = { image: img };
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Fill `_modeData.before` / `.after` from record JSON (v0–v3 upgrade path).
+     * v0/v1/v2 → build `before`, then clone into `after`. v3 → load each branch.
+     */
+    _hydrateModeBucketsFromRecord() {
+        const val = this.props.record.data[this.props.name];
+        const empty = () => ({ markers: [], images: {} });
+        if (!val) {
+            this._modeData = { before: empty(), after: empty() };
+            return;
+        }
+        if (val._v === 3) {
+            this._modeData = {
+                before: this._cloneInspectionBucket(val.before),
+                after: this._cloneInspectionBucket(val.after),
+            };
+            return;
+        }
+
+        const before = empty();
+        if (val._v === 2 && Array.isArray(val.markers)) {
+            before.markers = val.markers.map(m => ({ ...m }));
+        }
+        for (const view of INSPECTION_VIEWS) {
+            let src = null;
+            if (val._v === 2 && val.images && val.images[view]) {
+                src = val.images[view].image || null;
+            } else if (val._v === 1 && val[view]) {
+                src = val[view].image || null;
+            } else if ((!val._v || val._v === 0) && view === "top" && val.image) {
+                src = val.image;
+            }
+            if (src) {
+                before.images[view] = { image: src };
+            }
+        }
+        const after = this._cloneInspectionBucket(before);
+        this._modeData = { before, after };
+    }
+
+    /**
+     * @param {boolean} [fromRecord=false]  When true, re-clone DB JSON into both mode buckets (initial mount only).
+     */
+    _loadSavedImage(fromRecord = false) {
+        if (fromRecord) {
+            this._hydrateModeBucketsFromRecord();
+        }
         this._loadSavedFreehand();
-        this._loadSavedMarkers();
         this._drawMarkers();
     }
 
-    /** Load only the freehand PNG layer (no markers) */
+    /** Load only the freehand PNG layer for the active mode bucket (no markers). */
     _loadSavedFreehand() {
-        const val = this.props.record.data[this.props.name];
-        if (!val) { return; }
-        // v2: { _v:2, images: { top: {image}, ... }, markers: [...] }
-        // v1: { _v:1, top: { image }, ... }
-        // v0: { image: "..." }
-        let src = null;
-        if (val._v === 2) {
-            src = val.images && val.images[this.state.currentView] && val.images[this.state.currentView].image;
-        } else if (val._v === 1) {
-            src = val[this.state.currentView] && val[this.state.currentView].image;
-        } else {
-            src = val.image;
-        }
-        if (!src) { return; }
+        const d = this._getCurrentModeData();
+        const src = d.images && d.images[this.state.currentView] && d.images[this.state.currentView].image;
+        if (!src || !this._ctx) { return; }
         const img = new Image();
         img.onload = () => {
             try {
-                // Explicit logical size — works for any source pixel size
-                // (700×400 from old saves, or DPR-scaled images if produced
-                // by other clients). Stays sharp through the ctx transform.
                 this._ctx.drawImage(img, 0, 0, LOGICAL_W, LOGICAL_H);
                 this._drawMarkers();
             } catch (_) {}
@@ -773,14 +914,23 @@ export class CarInspectionWidget extends Component {
         img.src = src;
     }
 
-    /** Load markers from saved JSON into _markers array */
-    _loadSavedMarkers() {
-        this._markers = [];
-        this._nextMarkerId = 1;
-        const val = this.props.record.data[this.props.name];
-        if (!val || val._v !== 2 || !Array.isArray(val.markers)) { return; }
-        this._markers = val.markers.map(m => ({ ...m }));
-        this._nextMarkerId = this._markers.reduce((max, m) => Math.max(max, m.id + 1), 1);
+    _serializeMarkers(arr) {
+        return arr.map(m => ({
+            id: m.id, view: m.view,
+            x_pct: m.x_pct, y_pct: m.y_pct,
+            type: m.type, color: m.color, code: m.code, note: m.note,
+        }));
+    }
+
+    _serializeImagesFromBucket(bucket) {
+        const images = {};
+        for (const view of INSPECTION_VIEWS) {
+            const im = bucket.images[view] && bucket.images[view].image;
+            if (im) {
+                images[view] = { image: im };
+            }
+        }
+        return images;
     }
 
     _saveData() {
@@ -794,28 +944,21 @@ export class CarInspectionWidget extends Component {
             tmp.height = LOGICAL_H;
             tmp.getContext("2d").drawImage(this._canvas, 0, 0, LOGICAL_W, LOGICAL_H);
             const image = tmp.toDataURL("image/png");
-            const existing = this.props.record.data[this.props.name] || {};
-            // Build v2 images map from existing + current view
-            const prevImages = (existing._v === 2 && existing.images) ? existing.images
-                             : (existing._v === 1) ? Object.fromEntries(
-                                   ["top","front","rear","left","right"]
-                                       .filter(k => existing[k])
-                                       .map(k => [k, existing[k]])
-                               )
-                             : (existing.image ? { top: { image: existing.image } } : {});
-            const images = {
-                ...prevImages,
-                [this.state.currentView]: { image },
-            };
+            const d = this._getCurrentModeData();
+            d.images[this.state.currentView] = { image };
+
+            // E-Step 3: always persist full dual-state v3 (both buckets).
             this.props.record.update({
                 [this.props.name]: {
-                    _v: 2,
-                    images,
-                    markers: this._markers.map(m => ({
-                        id: m.id, view: m.view,
-                        x_pct: m.x_pct, y_pct: m.y_pct,
-                        type: m.type, color: m.color, code: m.code, note: m.note,
-                    })),
+                    _v: 3,
+                    before: {
+                        images: this._serializeImagesFromBucket(this._modeData.before),
+                        markers: this._serializeMarkers(this._modeData.before.markers),
+                    },
+                    after: {
+                        images: this._serializeImagesFromBucket(this._modeData.after),
+                        markers: this._serializeMarkers(this._modeData.after.markers),
+                    },
                 },
             });
         } catch (e) {
@@ -917,10 +1060,41 @@ export class CarInspectionWidget extends Component {
         this._resizeObserver.observe(wrapper);
     }
 
+    // ── E-Step 5: lock detection ────────────────────────────────────────────
+
+    /**
+     * Returns true when the CURRENT inspection mode must be treated as read-only.
+     *
+     * Rules (frontend-only; no network call):
+     *  1. props.readonly → entire widget is readonly (standard Odoo form behaviour).
+     *  2. inspectionMode === "before" AND the task is locked:
+     *     a. x_inspection_prewash_locked field is true (computed server-side from
+     *        task.state and stage_id.fold; loaded invisibly in the form view).
+     *     b. Fallback direct state check for portal contexts where the computed
+     *        field may not be present in the serialised record data.
+     *
+     * Post-Wash ("after") is NOT locked by this helper; it stays editable as long
+     * as props.readonly is false.
+     */
+    _isCurrentModeReadonly() {
+        if (this.props.readonly) { return true; }
+        if (this.state.inspectionMode === "before") {
+            const data = this.props.record.data;
+            // Primary signal: server-computed boolean exposed via invisible form field.
+            if (data.x_inspection_prewash_locked === true) { return true; }
+            // Fallback: read task.state directly (covers portal context where
+            // x_inspection_prewash_locked may not be loaded into record.data).
+            const taskState = data.state;
+            if (taskState === "1_done" || taskState === "1_canceled") { return true; }
+        }
+        return false;
+    }
+
     // ── Handlers ───────────────────────────────────────────────────────────
 
     onMouseDown(ev) {
         if (this.props.readonly || !this._ctx) { return; }
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
         if (this.state.drawingMode === "marker") {
             const p = this._pos(ev);
             const hit = this._hitMarker(p.x, p.y);
@@ -969,6 +1143,7 @@ export class CarInspectionWidget extends Component {
 
     onTouchStart(ev) {
         if (this.props.readonly || !this._ctx) { return; }
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
         const t = this._normalizeTouchEvent(ev);
         if (!t) { return; }
         if (typeof ev.preventDefault === "function") { ev.preventDefault(); }
@@ -995,6 +1170,31 @@ export class CarInspectionWidget extends Component {
         this.state.drawingMode = mode;
     }
 
+    /**
+     * E-Step 4: toggle Pre-Wash / Post-Wash inspection phase.
+     * Saves the current canvas into the active bucket first (mirrors switchView behaviour),
+     * then redraws outline + freehand + markers from the new mode's bucket.
+     * No DB re-hydration; no schema change.
+     */
+    setInspectionMode(mode) {
+        const next = mode === "after" ? "after" : "before";
+        if (this.state.inspectionMode === next) {
+            return;
+        }
+        // Persist the current view's canvas to the outgoing mode's bucket before switching.
+        this._saveData();
+        this.state.inspectionMode = next;
+        this.state.popover = null;
+        setTimeout(() => {
+            try {
+                this._drawCarOutline();
+                this._loadSavedImage(false);   // reads _getCurrentModeData() (now "next" mode)
+            } catch (e) {
+                console.error("[CarInspectionWidget] setInspectionMode error:", e);
+            }
+        }, 0);
+    }
+
     switchView(view) {
         if (this.props.readonly || view === this.state.currentView) { return; }
         this._saveData();
@@ -1003,7 +1203,7 @@ export class CarInspectionWidget extends Component {
         setTimeout(() => {
             try {
                 this._drawCarOutline();
-                this._loadSavedImage();
+                this._loadSavedImage(false);
             } catch (e) {
                 console.error("[CarInspectionWidget] switchView error:", e);
             }
@@ -1012,6 +1212,7 @@ export class CarInspectionWidget extends Component {
 
     clearCanvas() {
         if (this.props.readonly || !this._ctx) { return; }
+        if (this._isCurrentModeReadonly()) { return; }   // E-Step 5
         this._drawCarOutline();
         this._saveData();
     }

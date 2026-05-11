@@ -4,6 +4,34 @@
     <t t-name="gap1_inspection.CarInspectionWidget">
         <div class="o_car_inspection_widget">
 
+            <!-- E-Step 1: Pre-Wash / Post-Wash phase (state only; no persistence yet) -->
+            <div class="d-flex align-items-center gap-2 mb-2 flex-wrap" role="group" aria-label="Inspection wash phase">
+                <span class="fw-semibold me-1">Inspection:</span>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button"
+                            t-att-class="'btn text-nowrap ' + (state.inspectionMode === 'before' ? 'btn-primary' : 'btn-outline-primary')"
+                            t-on-click="() => this.setInspectionMode('before')">
+                        Pre-Wash
+                    </button>
+                    <button type="button"
+                            t-att-class="'btn text-nowrap ' + (state.inspectionMode === 'after' ? 'btn-primary' : 'btn-outline-primary')"
+                            t-on-click="() => this.setInspectionMode('after')">
+                        Post-Wash
+                    </button>
+                </div>
+            </div>
+
+            <!-- E-Step 5: Pre-Wash locked banner — visible only when before-mode is
+                 locked by stage/state but the global form is still editable. -->
+            <t t-if="state.inspectionMode === 'before' and _isCurrentModeReadonly() and !props.readonly">
+                <div class="alert alert-warning py-1 px-2 mb-2 d-flex align-items-center gap-2"
+                     role="alert"
+                     style="font-size:12px; border-radius:4px;">
+                    <span>🔒</span>
+                    <span>Pre-Wash inspection is locked after work starts.</span>
+                </div>
+            </t>
+
             <!-- View tabs (B-Step 4 — wired) -->
             <div class="d-flex gap-1 mb-2 border-bottom pb-2">
                 <t t-foreach="['top','front','rear','left','right']" t-as="view" t-key="view">
@@ -15,8 +43,8 @@
                 </t>
             </div>
 
-            <!-- Mode toggle (C-Step 2) -->
-            <div class="d-flex align-items-center gap-2 mb-2">
+            <!-- Mode toggle (C-Step 2) — E-Step 5: visually disabled in locked mode -->
+            <div t-att-class="'d-flex align-items-center gap-2 mb-2' + (_isCurrentModeReadonly() ? ' opacity-50 pe-none' : '')">
                 <span class="fw-semibold me-1">Mode:</span>
                 <button
                     t-att-class="'btn btn-sm ' + (state.drawingMode === 'freehand' ? 'btn-secondary' : 'btn-outline-secondary')"
@@ -32,7 +60,7 @@
                 </button>
             </div>
 
-            <!-- Toolbar -->
+            <!-- Toolbar — E-Step 5: Clear disabled in locked mode -->
             <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
                 <span class="fw-semibold me-1">Mark damage:</span>
                 <t t-foreach="TOOLS" t-as="tool" t-key="tool.color">
@@ -43,7 +71,9 @@
                         <t t-esc="tool.label"/>
                     </button>
                 </t>
-                <button class="btn btn-sm btn-outline-danger ms-auto" t-on-click="clearCanvas">
+                <button class="btn btn-sm btn-outline-danger ms-auto"
+                        t-att-disabled="_isCurrentModeReadonly()"
+                        t-on-click="clearCanvas">
                     Clear
                 </button>
             </div>
@@ -54,16 +84,16 @@
                     t-ref="canvas"
                     width="700"
                     height="400"
-                    style="border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:crosshair; box-shadow:0 2px 6px rgba(0,0,0,0.08); touch-action:none;"
+                    t-att-style="'border:1px solid #dee2e6; border-radius:6px; background:#f8f9fa; display:block; max-width:100%; cursor:' + (_isCurrentModeReadonly() ? 'not-allowed' : 'crosshair') + '; box-shadow:0 2px 6px rgba(0,0,0,0.08); touch-action:none;'"
                     t-on-mousedown="onMouseDown"
                     t-on-mousemove="onMouseMove"
                     t-on-mouseup="onMouseUp"
                     t-on-mouseleave="onMouseUp"
                 />
 
-                <!-- C-Step 5: Marker popover -->
-                <t t-if="state.popover">
-                    <t t-set="pm" t-value="_markers.find(m => m.id === state.popover.markerId)"/>
+                <!-- C-Step 5: Marker popover — E-Step 5: suppressed when mode is readonly -->
+                <t t-if="state.popover and !_isCurrentModeReadonly()">
+                    <t t-set="pm" t-value="_getCurrentModeData().markers.find(m => m.id === state.popover.markerId)"/>
                     <t t-if="pm">
                         <div class="card shadow"
                              style="position:absolute; z-index:100; min-width:200px; font-size:12px;"

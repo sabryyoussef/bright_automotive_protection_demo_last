@@ -1,0 +1,660 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Phase F-3: QWeb PDF skeleton + base CSS + header.
+        Phase F-4: Job + vehicle bilingual info table.
+        Phase F-5: Pre-Wash canvas image grid (Post-Wash grid later).
+        Phase F-6: Damage key legend + Pre-Wash damage table.
+        Phase F-7: Post-Wash damage table + NEW indicator.
+        Phase F-8: Inspector / signature footer + generated timestamp (Post-Wash image grid later).
+    -->
+    <template id="inspection_report_template">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="rep" t-value="doc._get_inspection_report_data()"/>
+                <div class="o_gap1_inspection_report article"
+                     t-att-data-oe-model="doc._name"
+                     t-att-data-oe-id="doc.id">
+                    <style type="text/css">
+                        .o_gap1_inspection_report {
+                            font-family: 'Helvetica Neue', Helvetica, Arial, 'DejaVu Sans', 'Liberation Sans', sans-serif;
+                            font-size: 11px;
+                            color: #212529;
+                        }
+                        .o_gap1_inspection_report .report-header {
+                            border-bottom: 2px solid #0d6efd;
+                            padding-bottom: 10px;
+                            margin-bottom: 14px;
+                        }
+                        .o_gap1_inspection_report .header-row {
+                            width: 100%;
+                            border-collapse: collapse;
+                        }
+                        .o_gap1_inspection_report .header-row td {
+                            vertical-align: top;
+                            padding: 0 8px 0 0;
+                        }
+                        .o_gap1_inspection_report .brand-block {
+                            width: 22%;
+                            font-weight: 700;
+                            font-size: 13px;
+                            color: #0d6efd;
+                            letter-spacing: 0.06em;
+                        }
+                        .o_gap1_inspection_report .title-block {
+                            width: 78%;
+                            text-align: right;
+                        }
+                        .o_gap1_inspection_report .title-en {
+                            font-size: 16px;
+                            font-weight: 700;
+                            margin: 0 0 2px 0;
+                        }
+                        .o_gap1_inspection_report .title-ar {
+                            font-size: 15px;
+                            font-weight: 600;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            margin: 0;
+                            color: #495057;
+                        }
+                        .o_gap1_inspection_report .meta-table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            margin-top: 10px;
+                        }
+                        .o_gap1_inspection_report .meta-table th,
+                        .o_gap1_inspection_report .meta-table td {
+                            border: 1px solid #dee2e6;
+                            padding: 5px 8px;
+                            text-align: left;
+                        }
+                        .o_gap1_inspection_report .meta-table th {
+                            background: #f8f9fa;
+                            width: 18%;
+                            font-weight: 600;
+                            font-size: 10px;
+                        }
+                        .o_gap1_inspection_report .meta-bi th span.ar {
+                            display: block;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            font-weight: 500;
+                            color: #6c757d;
+                            margin-top: 2px;
+                        }
+                        .o_gap1_inspection_report .meta-table td.cell-value {
+                            font-size: 10.5px;
+                        }
+                        /* F-5: Pre-Wash diagrams — table only (no flex/grid) */
+                        .o_gap1_inspection_report .image-grid-section {
+                            margin-top: 16px;
+                            page-break-inside: avoid;
+                        }
+                        .o_gap1_inspection_report .image-grid-title {
+                            font-size: 12px;
+                            font-weight: 700;
+                            margin: 0 0 8px 0;
+                            border-bottom: 1px solid #dee2e6;
+                            padding-bottom: 4px;
+                        }
+                        .o_gap1_inspection_report .image-grid-title .title-ar-inline {
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: #495057;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            margin-left: 8px;
+                        }
+                        .o_gap1_inspection_report .image-grid-table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            table-layout: fixed;
+                        }
+                        .o_gap1_inspection_report .image-grid-table td.view-cell {
+                            width: 50%;
+                            border: 1px solid #dee2e6;
+                            padding: 6px;
+                            vertical-align: top;
+                        }
+                        .o_gap1_inspection_report .view-label-block {
+                            margin-bottom: 6px;
+                            font-size: 10px;
+                            font-weight: 600;
+                        }
+                        .o_gap1_inspection_report .view-label-block .lbl-ar {
+                            display: block;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            font-weight: 500;
+                            font-size: 9px;
+                            color: #6c757d;
+                            margin-top: 1px;
+                        }
+                        .o_gap1_inspection_report .image-box {
+                            min-height: 100px;
+                            text-align: center;
+                            border: 1px dashed #ced4da;
+                            padding: 4px;
+                            background: #fafafa;
+                        }
+                        .o_gap1_inspection_report .img-placeholder {
+                            padding: 36px 8px;
+                            font-size: 10px;
+                            color: #868e96;
+                        }
+                        .o_gap1_inspection_report .img-placeholder .ph-ar {
+                            direction: rtl;
+                            unicode-bidi: embed;
+                        }
+                        .o_gap1_inspection_report img.inspection-canvas-img {
+                            max-width: 280px;
+                            max-height: 160px;
+                            width: auto;
+                            height: auto;
+                        }
+                        /* F-6: legend + Pre-Wash damage tables */
+                        .o_gap1_inspection_report .damage-section {
+                            margin-top: 18px;
+                            page-break-inside: avoid;
+                        }
+                        .o_gap1_inspection_report .damage-section-title {
+                            font-size: 12px;
+                            font-weight: 700;
+                            margin: 0 0 6px 0;
+                            padding-bottom: 3px;
+                            border-bottom: 1px solid #dee2e6;
+                        }
+                        .o_gap1_inspection_report .damage-section-title .title-ar-inline {
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: #495057;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            margin-left: 8px;
+                        }
+                        .o_gap1_inspection_report .legend-table,
+                        .o_gap1_inspection_report .damage-table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            margin-bottom: 4px;
+                        }
+                        .o_gap1_inspection_report .legend-table th,
+                        .o_gap1_inspection_report .legend-table td,
+                        .o_gap1_inspection_report .damage-table th,
+                        .o_gap1_inspection_report .damage-table td {
+                            border: 1px solid #dee2e6;
+                            padding: 5px 8px;
+                            text-align: left;
+                            vertical-align: top;
+                            font-size: 10px;
+                        }
+                        .o_gap1_inspection_report .legend-table th,
+                        .o_gap1_inspection_report .damage-table th {
+                            background: #f8f9fa;
+                            font-weight: 600;
+                        }
+                        .o_gap1_inspection_report .legend-table .col-key {
+                            width: 12%;
+                            text-align: center;
+                        }
+                        .o_gap1_inspection_report .damage-table .col-key {
+                            width: 10%;
+                            text-align: center;
+                            font-weight: 700;
+                        }
+                        .o_gap1_inspection_report .damage-table .col-view {
+                            width: 22%;
+                        }
+                        .o_gap1_inspection_report .post-wash-damage-table .col-view {
+                            width: 18%;
+                        }
+                        .o_gap1_inspection_report .post-wash-damage-table .col-new {
+                            width: 12%;
+                            text-align: center;
+                            vertical-align: middle;
+                            white-space: nowrap;
+                        }
+                        .o_gap1_inspection_report .post-wash-damage-table .cell-new-flag {
+                            text-align: center;
+                            font-weight: 700;
+                            color: #c05621;
+                        }
+                        .o_gap1_inspection_report .view-cell-bi .v-ar,
+                        .o_gap1_inspection_report .damage-table th .v-ar {
+                            display: block;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            font-size: 9px;
+                            color: #6c757d;
+                            margin-top: 2px;
+                        }
+                        .o_gap1_inspection_report .key-swatch {
+                            display: inline-block;
+                            width: 10px;
+                            height: 10px;
+                            border-radius: 50%;
+                            margin-right: 5px;
+                            vertical-align: middle;
+                            border: 1px solid #ccc;
+                        }
+                        .o_gap1_inspection_report .damage-empty {
+                            border: 1px dashed #ced4da;
+                            padding: 14px 10px;
+                            text-align: center;
+                            font-size: 10px;
+                            color: #868e96;
+                            background: #fafafa;
+                        }
+                        .o_gap1_inspection_report .damage-empty .empty-ar {
+                            direction: rtl;
+                            unicode-bidi: embed;
+                        }
+                        /* F-8: Inspector + signature (print-friendly, table layout) */
+                        .o_gap1_inspection_report .signature-section {
+                            margin-top: 32px;
+                            page-break-inside: avoid;
+                        }
+                        .o_gap1_inspection_report .signature-table {
+                            width: 100%;
+                            border-collapse: collapse;
+                            table-layout: fixed;
+                        }
+                        .o_gap1_inspection_report .signature-table td {
+                            border: 1px solid #dee2e6;
+                            padding: 12px 14px;
+                            vertical-align: top;
+                        }
+                        .o_gap1_inspection_report .signature-table .sig-label {
+                            width: 28%;
+                            background: #f8f9fa;
+                            font-weight: 600;
+                            font-size: 10px;
+                        }
+                        .o_gap1_inspection_report .signature-table .sig-label .lbl-ar {
+                            display: block;
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            font-size: 9px;
+                            color: #6c757d;
+                            margin-top: 3px;
+                        }
+                        .o_gap1_inspection_report .assigned-print {
+                            font-size: 10px;
+                            color: #212529;
+                            margin-bottom: 10px;
+                            line-height: 1.35;
+                        }
+                        .o_gap1_inspection_report .signature-line {
+                            min-height: 48px;
+                            border-bottom: 1.5px solid #212529;
+                            margin-top: 4px;
+                        }
+                        .o_gap1_inspection_report .generated-stamp {
+                            margin-top: 20px;
+                            padding-top: 12px;
+                            border-top: 1px solid #dee2e6;
+                            font-size: 9px;
+                            color: #6c757d;
+                        }
+                        .o_gap1_inspection_report .generated-stamp .stamp-ar {
+                            direction: rtl;
+                            unicode-bidi: embed;
+                            margin-left: 6px;
+                        }
+                    </style>
+
+                    <div class="report-header">
+                        <table class="header-row">
+                            <tr>
+                                <td class="brand-block">
+                                    <div>TORZ</div>
+                                    <div style="font-size:9px;font-weight:400;color:#6c757d;letter-spacing:0;">Trading</div>
+                                </td>
+                                <td class="title-block">
+                                    <p class="title-en">Inspection Report</p>
+                                    <p class="title-ar">تقرير الفحص</p>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <!-- F-4: Job + vehicle (wkhtmltopdf-safe table; empty → '-') -->
+                        <table class="meta-table">
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Job Ref</span>
+                                    <span class="ar">رقم العمل</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep.get('job_ref') or '-'"/></td>
+                                <th class="meta-bi">
+                                    <span>Date</span>
+                                    <span class="ar">التاريخ</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep.get('date') or '-'"/></td>
+                            </tr>
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Customer</span>
+                                    <span class="ar">العميل</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep.get('customer') or '-'"/></td>
+                                <th class="meta-bi">
+                                    <span>Stage</span>
+                                    <span class="ar">المرحلة</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep.get('stage') or '-'"/></td>
+                            </tr>
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Assigned To</span>
+                                    <span class="ar">المسؤول</span>
+                                </th>
+                                <td class="cell-value" colspan="3"><span t-out="rep.get('assigned_to') or '-'"/></td>
+                            </tr>
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Car Make</span>
+                                    <span class="ar">ماركة السيارة</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep['vehicle']['make'] or '-'"/></td>
+                                <th class="meta-bi">
+                                    <span>Car Model</span>
+                                    <span class="ar">موديل السيارة</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep['vehicle']['model'] or '-'"/></td>
+                            </tr>
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Color</span>
+                                    <span class="ar">اللون</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep['vehicle']['color'] or '-'"/></td>
+                                <th class="meta-bi">
+                                    <span>VIN</span>
+                                    <span class="ar">رقم الشاسيه</span>
+                                </th>
+                                <td class="cell-value"><span t-out="rep['vehicle']['vin'] or '-'"/></td>
+                            </tr>
+                            <tr>
+                                <th class="meta-bi">
+                                    <span>Registration No.</span>
+                                    <span class="ar">رقم التسجيل</span>
+                                </th>
+                                <td class="cell-value" colspan="3"><span t-out="rep['vehicle']['plate'] or '-'"/></td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <!-- F-5: Pre-Wash diagrams (rep['before_images'] — data URLs from _safe_image_src) -->
+                    <div class="image-grid-section">
+                        <p class="image-grid-title">
+                            Pre-Wash diagrams
+                            <span class="title-ar-inline">مخططات ما قبل الغسيل</span>
+                        </p>
+                        <table class="image-grid-table">
+                            <tr>
+                                <td class="view-cell">
+                                    <div class="view-label-block">
+                                        <span>Top</span>
+                                        <span class="lbl-ar">علوي</span>
+                                    </div>
+                                    <div class="image-box">
+                                        <t t-if="rep['before_images'].get('top')">
+                                            <img class="inspection-canvas-img"
+                                                 t-att-src="rep['before_images']['top']"
+                                                 alt=""/>
+                                        </t>
+                                        <t t-else="">
+                                            <div class="img-placeholder">
+                                                No image / <span class="ph-ar">لا توجد صورة</span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </td>
+                                <td class="view-cell">
+                                    <div class="view-label-block">
+                                        <span>Front</span>
+                                        <span class="lbl-ar">أمامي</span>
+                                    </div>
+                                    <div class="image-box">
+                                        <t t-if="rep['before_images'].get('front')">
+                                            <img class="inspection-canvas-img"
+                                                 t-att-src="rep['before_images']['front']"
+                                                 alt=""/>
+                                        </t>
+                                        <t t-else="">
+                                            <div class="img-placeholder">
+                                                No image / <span class="ph-ar">لا توجد صورة</span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="view-cell">
+                                    <div class="view-label-block">
+                                        <span>Rear</span>
+                                        <span class="lbl-ar">خلفي</span>
+                                    </div>
+                                    <div class="image-box">
+                                        <t t-if="rep['before_images'].get('rear')">
+                                            <img class="inspection-canvas-img"
+                                                 t-att-src="rep['before_images']['rear']"
+                                                 alt=""/>
+                                        </t>
+                                        <t t-else="">
+                                            <div class="img-placeholder">
+                                                No image / <span class="ph-ar">لا توجد صورة</span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </td>
+                                <td class="view-cell">
+                                    <div class="view-label-block">
+                                        <span>Left</span>
+                                        <span class="lbl-ar">يساري</span>
+                                    </div>
+                                    <div class="image-box">
+                                        <t t-if="rep['before_images'].get('left')">
+                                            <img class="inspection-canvas-img"
+                                                 t-att-src="rep['before_images']['left']"
+                                                 alt=""/>
+                                        </t>
+                                        <t t-else="">
+                                            <div class="img-placeholder">
+                                                No image / <span class="ph-ar">لا توجد صورة</span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="view-cell" colspan="2">
+                                    <div class="view-label-block">
+                                        <span>Right</span>
+                                        <span class="lbl-ar">يميني</span>
+                                    </div>
+                                    <div class="image-box">
+                                        <t t-if="rep['before_images'].get('right')">
+                                            <img class="inspection-canvas-img"
+                                                 t-att-src="rep['before_images']['right']"
+                                                 alt=""/>
+                                        </t>
+                                        <t t-else="">
+                                            <div class="img-placeholder">
+                                                No image / <span class="ph-ar">لا توجد صورة</span>
+                                            </div>
+                                        </t>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <!-- F-6: Damage key legend (rep['damage_types']) -->
+                    <div class="damage-section">
+                        <p class="damage-section-title">
+                            Damage Key
+                            <span class="title-ar-inline">مفتاح الأضرار</span>
+                        </p>
+                        <table class="legend-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-key">KEY</th>
+                                    <th>English</th>
+                                    <th style="text-align: right;">
+                                        <span dir="rtl" style="unicode-bidi: embed;">العربية</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="rep['damage_types']" t-as="dt">
+                                    <td class="col-key">
+                                        <span class="key-swatch" t-attf-style="background-color: {{ dt['color'] }};"/>
+                                        <span t-out="dt['code']"/>
+                                    </td>
+                                    <td><span t-out="dt['label_en']"/></td>
+                                    <td style="direction: rtl; unicode-bidi: embed; text-align: right;">
+                                        <span t-out="dt['label_ar']"/>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- F-6: Pre-Wash damage rows (rep['before_rows']) -->
+                    <div class="damage-section">
+                        <p class="damage-section-title">
+                            Pre-Wash Damage Report
+                            <span class="title-ar-inline">تقرير الأضرار قبل الغسيل</span>
+                        </p>
+                        <t t-if="rep['before_rows']">
+                            <table class="damage-table">
+                                <thead>
+                                    <tr>
+                                        <th class="col-key">KEY</th>
+                                        <th class="col-view">
+                                            <span>VIEW</span>
+                                            <span class="v-ar">الواجهة</span>
+                                        </th>
+                                        <th>
+                                            <span>DESCRIPTION</span>
+                                            <span class="v-ar">الوصف</span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="rep['before_rows']" t-as="row">
+                                        <td class="col-key"><span t-out="row['code']"/></td>
+                                        <td class="view-cell-bi">
+                                            <span t-out="row['view_label_en']"/>
+                                            <span class="v-ar" t-out="row['view_label_ar']"/>
+                                        </td>
+                                        <td><span t-out="row['note'] or '-'"/></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </t>
+                        <t t-else="">
+                            <div class="damage-empty">
+                                No pre-wash damage recorded /
+                                <span class="empty-ar">لا توجد أضرار قبل الغسيل</span>
+                            </div>
+                        </t>
+                    </div>
+
+                    <!-- F-7: Post-Wash damage rows (rep['after_rows'], row['is_new']) -->
+                    <div class="damage-section">
+                        <p class="damage-section-title">
+                            Post-Wash Damage Report
+                            <span class="title-ar-inline">تقرير الأضرار بعد الغسيل</span>
+                        </p>
+                        <t t-if="rep['after_rows']">
+                            <table class="damage-table post-wash-damage-table">
+                                <thead>
+                                    <tr>
+                                        <th class="col-key">KEY</th>
+                                        <th class="col-view">
+                                            <span>VIEW</span>
+                                            <span class="v-ar">الواجهة</span>
+                                        </th>
+                                        <th>
+                                            <span>DESCRIPTION</span>
+                                            <span class="v-ar">الوصف</span>
+                                        </th>
+                                        <th class="col-new">
+                                            <span>NEW</span>
+                                            <span class="v-ar">جديد</span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="rep['after_rows']" t-as="row">
+                                        <td class="col-key"><span t-out="row['code']"/></td>
+                                        <td class="view-cell-bi">
+                                            <span t-out="row['view_label_en']"/>
+                                            <span class="v-ar" t-out="row['view_label_ar']"/>
+                                        </td>
+                                        <td><span t-out="row['note'] or '-'"/></td>
+                                        <td class="col-new">
+                                            <t t-if="row.get('is_new')">
+                                                <span class="cell-new-flag">★ NEW</span>
+                                            </t>
+                                            <t t-else="">-</t>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </t>
+                        <t t-else="">
+                            <div class="damage-empty">
+                                No post-wash damage recorded /
+                                <span class="empty-ar">لا توجد أضرار بعد الغسيل</span>
+                            </div>
+                        </t>
+                    </div>
+
+                    <!-- F-8: Inspector / signature (rep['assigned_to'], doc timestamps) -->
+                    <div class="signature-section">
+                        <table class="signature-table">
+                            <tr>
+                                <td class="sig-label">
+                                    <span>Inspector</span>
+                                    <span class="lbl-ar">مراقب الفحص</span>
+                                </td>
+                                <td>
+                                    <div class="assigned-print">
+                                        <span t-out="rep.get('assigned_to') or '-'"/>
+                                    </div>
+                                    <div class="signature-line"/>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td class="sig-label">
+                                    <span>Signature</span>
+                                    <span class="lbl-ar">التوقيع</span>
+                                </td>
+                                <td>
+                                    <div class="signature-line"/>
+                                </td>
+                            </tr>
+                        </table>
+                        <div class="generated-stamp">
+                            <span>Generated on</span>
+                            <span class="stamp-ar">تم الإنشاء بتاريخ</span>
+                            <span>: </span>
+                            <t t-if="doc.write_date">
+                                <span t-field="doc.write_date"/>
+                            </t>
+                            <t t-else="">
+                                <span t-field="doc.create_date"/>
+                            </t>
+                        </div>
+                    </div>
+
+                    <!-- F-9+ Post-Wash images -->
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

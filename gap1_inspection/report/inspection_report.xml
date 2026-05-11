@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Phase F-2: PDF report action registration only.
+        QWeb template ``gap1_inspection.inspection_report_template`` is added in a later step (F-3+).
+        Until then, printing this report fails with a missing-template error — expected.
+    -->
+    <record id="action_inspection_report" model="ir.actions.report">
+        <field name="name">Inspection Report</field>
+        <field name="model">project.task</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">gap1_inspection.inspection_report_template</field>
+        <field name="report_file">gap1_inspection.inspection_report_template</field>
+        <field name="binding_model_id" ref="project.model_project_task"/>
+        <field name="binding_type">report</field>
+        <field name="print_report_name">'Inspection - %s' % (object.name or 'Task')</field>
+    </record>
+</odoo>

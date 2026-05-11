@@ -12,11 +12,9 @@ from odoo.addons.portal.controllers.portal import (
 _logger = logging.getLogger(__name__)
 
 # Allowed top-level keys / shape for the inspection JSON. The schema is owned
-# by gap1_inspection (Phases B + C). The portal write path only accepts the
-# *current* write format (v2). Older formats (v0, v1) are read-only legacy and
-# are upgraded server-side on every backend save in `_saveData` — there is no
-# legitimate reason for the portal to ever produce a v0/v1 payload.
-_INSPECTION_SCHEMA_VERSION = 2
+# by gap1_inspection. The portal accepts v2 (flat) and v3 (before/after); v0/v1
+# are read-only legacy on the backend and are never POSTed from the portal.
+_INSPECTION_SCHEMA_VERSIONS = frozenset({2, 3})
 _VALID_VIEWS = {"top", "front", "rear", "left", "right"}
 
 # Sort options for the /my/inspections list. Same shape as standard portal
@@ -261,7 +259,7 @@ class InspectionPortalController(CustomerPortal):
     # envelope; `value` and `access_token` come from `params`):
     #
     #   { "jsonrpc": "2.0", "method": "call",
-    #     "params": { "value": { "_v": 2, "images": {...}, "markers": [...] },
+    #     "params": { "value": { "_v": 3, "before": {...}, "after": {...} },
     #                 "access_token": "<uuid>" } }
     #
     # CSRF: type='json' is immune from form-based CSRF (browsers cannot
@@ -323,45 +321,69 @@ class InspectionPortalController(CustomerPortal):
     # Payload validation
     # ------------------------------------------------------------------
 
-    def _inspection_validate_payload(self, value):
-        """Return (ok: bool, error: str|None).
-
-        Strict shape check of the v2 inspection JSON. We do not police PNG
-        size, marker count, or note length here — server-side we accept what
-        the OWL widget produces and rely on the schema's existing invariants.
-        Field-level limits (e.g. abuse-resistant size cap) are deferred to P-7.
-        """
-        if not isinstance(value, dict):
-            return False, 'value_not_object'
-        if value.get('_v') != _INSPECTION_SCHEMA_VERSION:
-            return False, f'unsupported_schema_v{value.get("_v")!r}'
-
-        images = value.get('images', {})
+    def _inspection_validate_images_dict(self, images, ctx):
         if not isinstance(images, dict):
-            return False, 'images_not_object'
+            return False, f'images_not_object{ctx}'
         for view_key, entry in images.items():
             if view_key not in _VALID_VIEWS:
-                return False, f'invalid_view_key:{view_key}'
+                return False, f'invalid_view_key{ctx}:{view_key}'
             if not isinstance(entry, dict):
-                return False, f'image_entry_not_object:{view_key}'
+                return False, f'image_entry_not_object{ctx}:{view_key}'
             img = entry.get('image')
-            # Empty / missing entries are tolerated (a view can have markers
-            # without a freehand layer); only reject if present-but-malformed.
             if img is not None and not isinstance(img, str):
-                return False, f'image_not_string:{view_key}'
+                return False, f'image_not_string{ctx}:{view_key}'
+        return True, None
 
-        markers = value.get('markers', [])
+    def _inspection_validate_markers_list(self, markers, ctx):
         if not isinstance(markers, list):
-            return False, 'markers_not_array'
+            return False, f'markers_not_array{ctx}'
         for idx, m in enumerate(markers):
             if not isinstance(m, dict):
-                return False, f'marker_not_object:{idx}'
+                return False, f'marker_not_object{ctx}:{idx}'
             mview = m.get('view')
             if mview not in _VALID_VIEWS:
-                return False, f'marker_invalid_view:{idx}:{mview}'
+                return False, f'marker_invalid_view{ctx}:{idx}:{mview}'
             for k in ('x_pct', 'y_pct'):
                 v = m.get(k)
                 if not isinstance(v, (int, float)) or not (0.0 <= float(v) <= 1.0):
-                    return False, f'marker_bad_{k}:{idx}'
+                    return False, f'marker_bad_{k}{ctx}:{idx}'
+        return True, None
+
+    def _inspection_validate_payload(self, value):
+        """Return (ok: bool, error: str|None).
+
+        Accepts v2 (flat images + markers) and v3 (before / after branches).
+        """
+        if not isinstance(value, dict):
+            return False, 'value_not_object'
+        ver = value.get('_v')
+        if ver not in _INSPECTION_SCHEMA_VERSIONS:
+            return False, f'unsupported_schema_v{ver!r}'
+
+        if ver == 2:
+            ok, err = self._inspection_validate_images_dict(
+                value.get('images') or {}, '',
+            )
+            if not ok:
+                return ok, err
+            return self._inspection_validate_markers_list(
+                value.get('markers') or [], '',
+            )
+
+        # v3
+        for phase in ('before', 'after'):
+            branch = value.get(phase)
+            if not isinstance(branch, dict):
+                return False, f'{phase}_not_object'
+            ok, err = self._inspection_validate_images_dict(
+                branch.get('images') or {}, f':{phase}',
+            )
+            if not ok:
+                return ok, err
+            ok, err = self._inspection_validate_markers_list(
+                branch.get('markers') or [], f':{phase}',
+            )
+            if not ok:
+                return ok, err
 
         return True, None
